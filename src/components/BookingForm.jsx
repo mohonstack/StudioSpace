@@ -1,80 +1,96 @@
-"use client";
+"use client"
 
-import { useCallback, useEffect, useState } from "react";
-import type { Booking, Slot } from "@/lib/data";
+import { useCallback, useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 
-type Props = {
-  studioId: string;
-  openHour: number;
-  closeHour: number;
-};
-
+/**
+ * Booking form with live availability.
+ *
+ * Identity is NEVER taken from this form: name/email are stripped on the
+ * server from the verified session (JWT cookie -> MongoDB). The form only
+ * collects what is genuinely client input: studio, date, time, duration.
+ * An unauthenticated submit (401) sends the visitor to /login?next=… and
+ * back to this studio afterwards.
+ */
 function todayISO() {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const d = new Date()
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-export default function BookingForm({ studioId, openHour, closeHour }: Props) {
-  const [date, setDate] = useState(todayISO);
-  const [slots, setSlots] = useState<Slot[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [hours, setHours] = useState(1);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [booking, setBooking] = useState<Booking | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+/** POST /api/token once (refreshes the HTTPOnly JWT), then retry. */
+async function refreshJwt() {
+  const res = await fetch("/api/token", { method: "POST" })
+  return res.ok
+}
+
+export default function BookingForm({ studioId, openHour, closeHour }) {
+  const router = useRouter()
+  const [date, setDate] = useState(todayISO)
+  const [slots, setSlots] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState(null)
+  const [hours, setHours] = useState(1)
+  const [error, setError] = useState(null)
+  const [booking, setBooking] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const fetchAvailability = useCallback(async () => {
-    setLoading(true);
-    setSelected(null);
+    setLoading(true)
+    setSelected(null)
     try {
-      const res = await fetch(`/api/studios/${studioId}/availability?date=${date}`);
-      const data = await res.json();
-      setSlots(data.slots ?? null);
+      const res = await fetch(`/api/studios/${studioId}/availability?date=${date}`)
+      const data = await res.json()
+      setSlots(data.slots ?? null)
     } catch {
-      setSlots(null);
+      setSlots(null)
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  }, [studioId, date]);
+  }, [studioId, date])
 
   useEffect(() => {
-    fetchAvailability();
-  }, [fetchAvailability]);
+    fetchAvailability()
+  }, [fetchAvailability])
 
-  const startHour = selected ? parseInt(selected.slice(0, 2), 10) : null;
+  const startHour = selected ? parseInt(selected.slice(0, 2), 10) : null
   const maxHours = Math.min(
     12,
     startHour !== null ? (closeHour === 24 ? 24 : closeHour) - startHour : 12
-  );
+  )
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
+  async function submit(e) {
+    e.preventDefault()
+    setError(null)
     if (!selected) {
-      setError("Pick a start time first.");
-      return;
+      setError("Pick a start time first.")
+      return
     }
-    setSubmitting(true);
+    setSubmitting(true)
     try {
+      // NOTE: no name/email here — the server fills them from the session.
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studioId, date, startTime: selected, hours, name, email }),
-      });
-      const data = await res.json();
+        body: JSON.stringify({ studioId, date, startTime: selected, hours }),
+      })
+
+      if (res.status === 401) {
+        // Not signed in (or JWT expired): sign in and come back.
+        router.push(`/login?next=${encodeURIComponent(`/studios/${studioId}`)}`)
+        return
+      }
+
+      const data = await res.json()
       if (!res.ok) {
-        setError(data.error ?? "Something went wrong.");
-        fetchAvailability();
+        setError(data.message ?? "Something went wrong.")
+        fetchAvailability()
       } else {
-        setBooking(data.booking);
+        setBooking(data.booking)
       }
     } catch {
-      setError("Network error — please try again.");
+      setError("Network error — please try again.")
     } finally {
-      setSubmitting(false);
+      setSubmitting(false)
     }
   }
 
@@ -85,10 +101,10 @@ export default function BookingForm({ studioId, openHour, closeHour }: Props) {
         <h3 className="mt-2 text-lg font-semibold text-emerald-300">Booking confirmed!</h3>
         <p className="mt-1 text-sm text-zinc-300">
           {booking.date} at {booking.startTime} · {booking.hours}h ·{" "}
-          <span className="font-mono">{booking.id}</span>
+          <span className="font-mono">{booking._id}</span>
         </p>
         <p className="mt-3 text-sm text-zinc-400">
-          A confirmation was saved for <span className="text-zinc-200">{booking.email}</span>.
+          Signed in as <span className="text-zinc-200">{booking.email}</span>
         </p>
         <a
           href="/bookings"
@@ -97,7 +113,7 @@ export default function BookingForm({ studioId, openHour, closeHour }: Props) {
           View my bookings
         </a>
       </div>
-    );
+    )
   }
 
   return (
@@ -129,8 +145,8 @@ export default function BookingForm({ studioId, openHour, closeHour }: Props) {
                 type="button"
                 disabled={!slot.available}
                 onClick={() => {
-                  setSelected(slot.time);
-                  setHours((h) => Math.min(h, 12));
+                  setSelected(slot.time)
+                  setHours((h) => Math.min(h, 12))
                 }}
                 className={`rounded-md border px-2 py-2 text-xs font-medium transition ${
                   selected === slot.time
@@ -163,28 +179,9 @@ export default function BookingForm({ studioId, openHour, closeHour }: Props) {
         </select>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-zinc-300">Your name</label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Jane Doe"
-            className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-sm font-medium text-zinc-300">Email</label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="jane@example.com"
-            className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
-          />
-        </div>
-      </div>
+      <p className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-500">
+        You&apos;ll book as your signed-in account — no name or email needed here.
+      </p>
 
       {error && (
         <p className="rounded-lg border border-red-800 bg-red-950/40 px-3 py-2 text-sm text-red-300">
@@ -200,5 +197,5 @@ export default function BookingForm({ studioId, openHour, closeHour }: Props) {
         {submitting ? "Booking…" : selected ? `Book ${selected} · ${hours}h` : "Select a time"}
       </button>
     </form>
-  );
+  )
 }

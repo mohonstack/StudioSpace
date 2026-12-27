@@ -1,0 +1,103 @@
+/**
+ * Studio catalog — ported from the working frontend dataset in
+ * src/lib/data.ts so the API and the UI show identical studios.
+ * Used by scripts/seed.mjs to upsert into the `studios` collection.
+ */
+export const studios = [
+  {
+    id: "echo-chamber",
+    name: "Echo Chamber A",
+    type: "Recording",
+    location: "Downtown, Studio District",
+    pricePerHour: 75,
+    rating: 4.9,
+    reviews: 128,
+    amenities: ["Neumann U87", "SSL Console", "Live Room", "Engineer on call", "Wi-Fi"],
+    description:
+      "Professional recording studio with a spacious live room, isolated booths and a classic SSL console. Ideal for full bands, solo artists and voice-over work.",
+    gradient: "from-violet-600 via-fuchsia-500 to-pink-500",
+    emoji: "🎙️",
+    openHour: 8,
+    closeHour: 23,
+  },
+  {
+    id: "pixel-loft",
+    name: "Pixel Loft",
+    type: "Photo",
+    location: "Riverside, Warehouse 12",
+    pricePerHour: 60,
+    rating: 4.8,
+    reviews: 96,
+    amenities: ["Cyclorama wall", "Profoto strobes", "Daylight windows", "Makeup station", "Parking"],
+    description:
+      "Bright 180 m² photo loft with a white cyclorama, huge daylight windows and a full Profoto lighting kit. Great for fashion, product and portrait shoots.",
+    gradient: "from-sky-500 via-cyan-400 to-teal-400",
+    emoji: "📷",
+    openHour: 7,
+    closeHour: 21,
+  },
+  {
+    id: "black-box",
+    name: "Black Box Stage",
+    type: "Film",
+    location: "North Gate, Sound Stage 3",
+    pricePerHour: 120,
+    rating: 4.7,
+    reviews: 54,
+    amenities: ["Green screen", "Lighting grid", "Camera dolly", "Sound treatment", "Client lounge"],
+    description:
+      "Fully equipped sound stage with a green screen, overhead lighting grid and grip gear. Built for commercials, music videos and short films.",
+    gradient: "from-zinc-700 via-zinc-600 to-zinc-500",
+    emoji: "🎬",
+    openHour: 6,
+    closeHour: 24,
+  },
+  {
+    id: "on-air-room",
+    name: "On-Air Room",
+    type: "Podcast",
+    location: "Midtown, Level 4",
+    pricePerHour: 35,
+    rating: 4.9,
+    reviews: 210,
+    amenities: ["4x Shure SM7B", "Rodecaster Pro", "Acoustic panels", "Video capable", "Coffee bar"],
+    description:
+      "Cozy podcast room set up for up to four hosts with broadcast-ready audio and optional video. Walk in, hit record, walk out with great sound.",
+    gradient: "from-amber-500 via-orange-500 to-red-500",
+    emoji: "🎧",
+    openHour: 8,
+    closeHour: 22,
+  },
+  {
+    id: "motion-lab",
+    name: "Motion Lab",
+    type: "Dance",
+    location: "East Yard, Building B",
+    pricePerHour: 45,
+    rating: 4.6,
+    reviews: 73,
+    amenities: ["Sprung floor", "Wall mirrors", "Sound system", "Ballet barres", "Showers"],
+    description:
+      "Large dance studio with sprung floor, full-wall mirrors and a punchy sound system. Perfect for rehearsals, classes and choreography sessions.",
+    gradient: "from-emerald-500 via-green-500 to-lime-400",
+    emoji: "💃",
+    openHour: 6,
+    closeHour: 22,
+  },
+  {
+    id: "amp-room",
+    name: "Amp Room 2",
+    type: "Rehearsal",
+    location: "Old Town, Basement Level",
+    pricePerHour: 30,
+    rating: 4.5,
+    reviews: 142,
+    amenities: ["Backline included", "Drum kit", "PA system", "Lockers", "24/7 access"],
+    description:
+      "Loud, sweat-ready rehearsal room with full backline — drum kit, bass and guitar amps. Grab your band and plug in.",
+    gradient: "from-rose-500 via-red-500 to-purple-600",
+    emoji: "🎸",
+    openHour: 0,
+    closeHour: 24,
+  },
+];

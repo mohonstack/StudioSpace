@@ -1,0 +1,141 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { authClient } from "@/lib/auth-client"
+
+/**
+ * Site header with live session state.
+ *
+ * - on every mount, when a BetterAuth session exists, mints the HTTPOnly
+ *   JWT cookie (POST /api/token) — this is what keeps API access alive
+ *   after a page refresh even if the 12h JWT expired while idle
+ * - sign-out clears BOTH cookies: BetterAuth's session (authClient.signOut)
+ *   and the JWT (DELETE /api/token), so API access ends immediately
+ * - the avatar/name shown here come from the session (database), never from
+ *   anything the user typed into this component
+ */
+export default function SiteHeader() {
+  const router = useRouter()
+  const { data: session, isPending } = authClient.useSession()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const minted = useRef(false)
+
+  // Keep the JWT fresh whenever a session exists (covers the Google
+  // callback return, login → navigation, and long-idle refreshes).
+  useEffect(() => {
+    if (isPending || !session?.user || minted.current) return
+    minted.current = true
+    fetch("/api/token", { method: "POST" }).catch(() => {})
+  }, [isPending, session])
+
+  async function signOut() {
+    setMenuOpen(false)
+    await authClient.signOut().catch(() => {})
+    await fetch("/api/token", { method: "DELETE" }).catch(() => {})
+    minted.current = false
+    router.push("/")
+    router.refresh()
+  }
+
+  const user = session?.user
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur">
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4">
+        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-sm">
+            ▤
+          </span>
+          StudioSpace
+        </Link>
+
+        <nav className="flex items-center gap-1 text-sm">
+          <Link
+            href="/studios"
+            className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+          >
+            Studios
+          </Link>
+
+          {isPending ? (
+            <span className="px-3 py-1.5 text-zinc-600">…</span>
+          ) : user ? (
+            <>
+              <Link
+                href="/bookings"
+                className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              >
+                My bookings
+              </Link>
+
+              <div className="relative ml-1">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((open) => !open)}
+                  className="flex items-center gap-2 rounded-md border border-zinc-800 py-1 pl-1 pr-2.5 hover:border-zinc-600"
+                  aria-expanded={menuOpen}
+                >
+                  {user.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.image}
+                      alt=""
+                      className="h-6 w-6 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-[11px] font-semibold text-white">
+                      {(user.name || user.email || "?").charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[10rem] truncate text-zinc-200 sm:block">
+                    {user.name || user.email}
+                  </span>
+                </button>
+
+                {menuOpen && (
+                  <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-zinc-800 bg-zinc-900 py-1 shadow-xl">
+                    <div className="truncate border-b border-zinc-800 px-3 py-2 text-xs text-zinc-500">
+                      {user.email}
+                    </div>
+                    <Link
+                      href="/bookings"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
+                    >
+                      My bookings
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="block w-full px-3 py-2 text-left text-sm text-red-400 hover:bg-zinc-800"
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/register"
+                className="ml-2 rounded-md bg-white px-3 py-1.5 font-medium text-zinc-950 hover:bg-zinc-200"
+              >
+                Get started
+              </Link>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+  )
+}
