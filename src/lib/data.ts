@@ -1,3 +1,12 @@
+export type StudioReview = {
+  id: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  createdAt: string | null;
+};
+
 export type Studio = {
   id: string;
   name: string;
@@ -7,17 +16,21 @@ export type Studio = {
   securityDeposit?: number;
   maxCapacity?: number;
   imageUrl?: string;
+  gallery?: string[];
+  images?: string[];
   hostName?: string;
   hostEmail?: string;
   ownerId?: string;
   rating: number;
   reviews: number;
+  reviewItems?: StudioReview[];
   amenities: string[];
   description: string;
   gradient: string;
   emoji: string;
   openHour: number;
   closeHour: number;
+  createdAt?: string;
 };
 
 export type Booking = {

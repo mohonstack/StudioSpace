@@ -8,6 +8,9 @@ import {
   updateStudio,
   deleteStudio,
   getAvailability,
+  listStudioReviews,
+  createStudioReview,
+  deleteStudioReview,
 } from "../controllers/studios.controller.js";
 
 const router = Router();
@@ -18,6 +21,9 @@ router.get("/", listStudios);
 router.get("/mine", requireAuth, listMyStudios);
 router.post("/", requireAuth, createStudio);
 router.get("/:id/availability", getAvailability);
+router.get("/:id/reviews", listStudioReviews);
+router.post("/:id/reviews", requireAuth, createStudioReview);
+router.delete("/:id/reviews/:reviewId", requireAuth, deleteStudioReview);
 router.get("/:id", getStudio);
 router.put("/:id", requireAuth, updateStudio);
 router.patch("/:id", requireAuth, updateStudio);

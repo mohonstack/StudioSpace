@@ -308,7 +308,12 @@ export async function listStudios(req, res) {
   const sortSpec = SORTS[sort] || SORTS.rating;
 
   const [items, total] = await Promise.all([
-    studios.find(filter).sort(sortSpec).skip(skip).limit(limit).toArray(),
+    studios
+      .find(filter, { projection: { reviewItems: 0 } })
+      .sort(sortSpec)
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
     studios.countDocuments(filter),
   ]);
 
@@ -389,7 +394,22 @@ export async function getStudio(req, res) {
   const { studios } = collections();
   const studio = await findStudioByIdentifier(studios, req.params.id);
   if (!studio) throw new ApiError(404, "Studio not found.");
-  res.json({ success: true, studio });
+
+  // Expose sanitized review items without reviewer emails.
+  const { reviewItems, ...rest } = studio;
+  const publicReviews = Array.isArray(reviewItems)
+    ? [...reviewItems]
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+        .map(toPublicReview)
+    : [];
+
+  res.json({
+    success: true,
+    studio: {
+      ...rest,
+      reviewItems: publicReviews,
+    },
+  });
 }
 
 /**
@@ -546,6 +566,173 @@ export async function deleteStudio(req, res) {
     success: true,
     message: "Studio deleted successfully.",
     deletedId: existing.id,
+  });
+}
+
+/**
+ * Removes sensitive fields (like ownerId / hostEmail / reviewer emails) before
+ * returning public review items.
+ */
+function toPublicReview(item) {
+  return {
+    id: String(item.id),
+    userId: String(item.userId || ""),
+    userName: item.userName || "Anonymous",
+    rating: Number(item.rating) || 0,
+    comment: item.comment || "",
+    createdAt: item.createdAt || null,
+  };
+}
+
+function computeReviewStats(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { rating: 0, reviews: 0 };
+  }
+  const sum = items.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
+  return {
+    rating: Math.round((sum / items.length) * 10) / 10,
+    reviews: items.length,
+  };
+}
+
+/**
+ * GET /api/studios/:id/reviews  (public)
+ * Returns reviews stored on the studio document in MongoDB (no extra collection).
+ */
+export async function listStudioReviews(req, res) {
+  const { studios } = collections();
+  const studio = await findStudioByIdentifier(studios, req.params.id);
+  if (!studio) throw new ApiError(404, "Studio not found.");
+
+  const items = Array.isArray(studio.reviewItems) ? studio.reviewItems : [];
+  const sorted = [...items]
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .map(toPublicReview);
+
+  res.json({
+    success: true,
+    reviews: sorted,
+    rating: studio.rating ?? 0,
+    count: studio.reviews ?? sorted.length,
+  });
+}
+
+/**
+ * POST /api/studios/:id/reviews  (requireAuth)
+ * Adds a review to the studio document in MongoDB and recalculates rating/count.
+ */
+export async function createStudioReview(req, res) {
+  const { studios } = collections();
+  const studio = await findStudioByIdentifier(studios, req.params.id);
+  if (!studio) throw new ApiError(404, "Studio not found.");
+
+  if (isOwner(studio, req.user)) {
+    throw new ApiError(403, "You cannot review your own studio.");
+  }
+
+  const rating = parseNumber(req.body?.rating, "Rating", {
+    min: 1,
+    max: 5,
+    integer: true,
+  });
+  const comment =
+    typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+  if (comment.length < 5 || comment.length > 1000) {
+    throw new ApiError(400, "Review comment must be between 5 and 1,000 characters.");
+  }
+
+  const existingItems = Array.isArray(studio.reviewItems)
+    ? studio.reviewItems
+    : [];
+  const alreadyReviewed = existingItems.some(
+    (item) =>
+      String(item.userId) === String(req.user.id) ||
+      (item.userEmail && item.userEmail === req.user.email),
+  );
+  if (alreadyReviewed) {
+    throw new ApiError(409, "You have already reviewed this studio.");
+  }
+
+  const newReview = {
+    id: new ObjectId().toString(),
+    userId: String(req.user.id),
+    userEmail: req.user.email,
+    userName: req.user.name || req.user.email.split("@")[0],
+    rating,
+    comment,
+    createdAt: new Date(),
+  };
+
+  const nextItems = [newReview, ...existingItems];
+  const stats = computeReviewStats(nextItems);
+
+  await studios.updateOne(
+    { _id: studio._id },
+    {
+      $set: {
+        reviewItems: nextItems,
+        rating: stats.rating,
+        reviews: stats.reviews,
+        updatedAt: new Date(),
+      },
+    },
+  );
+
+  res.status(201).json({
+    success: true,
+    message: "Review posted. Thank you!",
+    review: toPublicReview(newReview),
+    rating: stats.rating,
+    count: stats.reviews,
+  });
+}
+
+/**
+ * DELETE /api/studios/:id/reviews/:reviewId  (requireAuth, author only)
+ */
+export async function deleteStudioReview(req, res) {
+  const { studios } = collections();
+  const studio = await findStudioByIdentifier(studios, req.params.id);
+  if (!studio) throw new ApiError(404, "Studio not found.");
+
+  const existingItems = Array.isArray(studio.reviewItems)
+    ? studio.reviewItems
+    : [];
+  const target = existingItems.find(
+    (item) => String(item.id) === String(req.params.reviewId),
+  );
+  if (!target) throw new ApiError(404, "Review not found.");
+
+  const isAuthor =
+    String(target.userId) === String(req.user.id) ||
+    (target.userEmail && target.userEmail === req.user.email);
+  if (!isAuthor) {
+    throw new ApiError(403, "You can only delete your own review.");
+  }
+
+  const nextItems = existingItems.filter(
+    (item) => String(item.id) !== String(req.params.reviewId),
+  );
+  const stats = computeReviewStats(nextItems);
+
+  await studios.updateOne(
+    { _id: studio._id },
+    {
+      $set: {
+        reviewItems: nextItems,
+        rating: stats.rating,
+        reviews: stats.reviews,
+        updatedAt: new Date(),
+      },
+    },
+  );
+
+  res.json({
+    success: true,
+    message: "Review deleted.",
+    deletedId: String(req.params.reviewId),
+    rating: stats.rating,
+    count: stats.reviews,
   });
 }
 
