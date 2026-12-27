@@ -66,6 +66,18 @@ export default function SiteHeader() {
           ) : user ? (
             <>
               <Link
+                href="/add-studio"
+                className="hidden rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white sm:inline-block"
+              >
+                Add studio
+              </Link>
+              <Link
+                href="/my-listings"
+                className="hidden rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white md:inline-block"
+              >
+                My listings
+              </Link>
+              <Link
                 href="/bookings"
                 className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               >
@@ -102,6 +114,20 @@ export default function SiteHeader() {
                     <div className="truncate border-b border-zinc-800 px-3 py-2 text-xs text-zinc-500">
                       {user.email}
                     </div>
+                    <Link
+                      href="/add-studio"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
+                    >
+                      Add studio
+                    </Link>
+                    <Link
+                      href="/my-listings"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
+                    >
+                      My listings
+                    </Link>
                     <Link
                       href="/bookings"
                       onClick={() => setMenuOpen(false)}

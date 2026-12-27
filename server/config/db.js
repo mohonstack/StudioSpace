@@ -130,6 +130,7 @@ async function connectDB() {
   }
   await db.collection("studios").createIndex({ id: 1 }, { unique: true });
   await db.collection("studios").createIndex({ type: 1, rating: -1 });
+  await db.collection("studios").createIndex({ hostEmail: 1, createdAt: -1 });
   await db.collection("bookings").createIndex({ email: 1, date: -1 });
   await db.collection("bookings").createIndex({ studioId: 1, date: 1 });
 

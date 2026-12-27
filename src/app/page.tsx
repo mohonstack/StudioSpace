@@ -1,9 +1,12 @@
 import Link from "next/link";
-import { getStudios } from "@/lib/data";
+import { fetchStudios } from "@/lib/studios-api";
 import StudioCard from "@/components/StudioCard";
 
-export default function Home() {
-  const featured = getStudios().slice(0, 3);
+export const instant = false;
+
+export default async function Home() {
+  const { studios } = await fetchStudios();
+  const featured = studios.slice(0, 3);
 
   return (
     <div className="flex flex-1 flex-col">

@@ -4,6 +4,12 @@ export type Studio = {
   type: "Recording" | "Photo" | "Film" | "Podcast" | "Dance" | "Rehearsal";
   location: string;
   pricePerHour: number;
+  securityDeposit?: number;
+  maxCapacity?: number;
+  imageUrl?: string;
+  hostName?: string;
+  hostEmail?: string;
+  ownerId?: string;
   rating: number;
   reviews: number;
   amenities: string[];
