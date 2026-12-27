@@ -56,9 +56,14 @@ export async function requireAuth(req, res, next) {
     const token = extractToken(req);
     if (!token) throw new ApiError(401, "You must be signed in.");
 
+    const secret = process.env.JWT_SECRET;
+    if (!secret || !secret.trim()) {
+      throw new ApiError(500, "Server JWT configuration is missing.");
+    }
+
     let payload;
     try {
-      payload = jwt.verify(token, process.env.JWT_SECRET);
+      payload = jwt.verify(token, secret, { algorithms: ["HS256"] });
     } catch (err) {
       throw new ApiError(
         401,
@@ -66,6 +71,10 @@ export async function requireAuth(req, res, next) {
           ? "Session expired. Please sign in again."
           : "Invalid session.",
       );
+    }
+
+    if (!payload || typeof payload.email !== "string" || !payload.email.trim()) {
+      throw new ApiError(401, "Invalid session.");
     }
 
     const { users } = collections();

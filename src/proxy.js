@@ -17,7 +17,10 @@
 import { NextResponse } from "next/server"
 
 const JWT_COOKIE = "studiospace_token"
-const SESSION_COOKIE = "better-auth.session_token"
+const SESSION_COOKIES = [
+  "better-auth.session_token",
+  "__Secure-better-auth.session_token",
+]
 
 /** Routes that require a signed-in user. */
 const PRIVATE_PATHS = [
@@ -48,6 +51,15 @@ function getCookie(request, name) {
   return null
 }
 
+/** Base64URL decode helper (adds required padding). */
+function decodeBase64Url(segment) {
+  const padded = segment
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(segment.length / 4) * 4, "=")
+  return atob(padded)
+}
+
 /** HS256 verification with Web Crypto — signature + expiry checked. */
 async function verifyJwt(token) {
   const secret = process.env.JWT_SECRET
@@ -56,6 +68,9 @@ async function verifyJwt(token) {
   if (parts.length !== 3) return null
 
   try {
+    const header = JSON.parse(decodeBase64Url(parts[0]))
+    if (header?.alg !== "HS256") return null
+
     const key = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(secret),
@@ -64,9 +79,8 @@ async function verifyJwt(token) {
       ["verify"],
     )
     const signed = `${parts[0]}.${parts[1]}`
-    const signature = Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/")), (c) =>
-      c.charCodeAt(0),
-    )
+    const sigRaw = decodeBase64Url(parts[2])
+    const signature = Uint8Array.from(sigRaw, (c) => c.charCodeAt(0))
     const valid = await crypto.subtle.verify(
       "HMAC",
       key,
@@ -75,10 +89,13 @@ async function verifyJwt(token) {
     )
     if (!valid) return null
 
-    const payload = JSON.parse(
-      atob(parts[0].replace(/-/g, "+").replace(/_/g, "/")),
-    )
-    if (typeof payload.exp === "number" && payload.exp < Date.now() / 1000) return null
+    const payload = JSON.parse(decodeBase64Url(parts[1]))
+    if (typeof payload.exp === "number" && payload.exp < Date.now() / 1000) {
+      return null
+    }
+    if (typeof payload.email !== "string" || !payload.email.trim()) {
+      return null
+    }
     return payload
   } catch {
     return null
@@ -94,8 +111,8 @@ export default async function proxy(request) {
   if (jwt && (await verifyJwt(jwt))) return
 
   // 2. Session still alive (httpOnly, database-backed) → refresh the JWT
-  //    instead of logging the user out.
-  if (getCookie(request, SESSION_COOKIE)) {
+  //    instead of logging the user out. Check both dev and HTTPS __Secure- names.
+  if (SESSION_COOKIES.some((name) => Boolean(getCookie(request, name)))) {
     const next = encodeURIComponent(`${pathname}${search}`)
     return NextResponse.redirect(new URL(`/api/token?next=${next}`, request.url))
   }

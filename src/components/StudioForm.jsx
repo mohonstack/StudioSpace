@@ -4,6 +4,7 @@ import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { apiFetch } from "@/lib/api-client"
 import DeleteStudioModal from "@/components/DeleteStudioModal"
 import {
   STUDIO_CATEGORIES,
@@ -12,23 +13,6 @@ import {
   ACCEPTED_IMAGE_TYPES,
   validateStudioForm,
 } from "@/lib/studio-validation"
-
-/**
- * Helper to retry once after refreshing the HTTPOnly JWT cookie when a
- * valid BetterAuth session is still active.
- */
-async function fetchWithJwtRetry(url, options) {
-  let res = await fetch(url, options)
-  if (res.status === 401) {
-    const refreshed = await fetch("/api/token", { method: "POST" }).then(
-      (r) => r.ok,
-    )
-    if (refreshed) {
-      res = await fetch(url, options)
-    }
-  }
-  return res
-}
 
 function FieldShell({ label, hint, error, children }) {
   return (
@@ -165,6 +149,7 @@ export default function StudioForm({
       formData.append("image", file)
       const res = await fetch("/api/upload", {
         method: "POST",
+        credentials: "include",
         body: formData,
       })
       const data = await res.json().catch(() => ({}))
@@ -237,7 +222,7 @@ export default function StudioForm({
         : "/api/studios"
       const method = isEdit ? "PUT" : "POST"
 
-      const res = await fetchWithJwtRetry(endpoint, {
+      const res = await apiFetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(check.data),
@@ -277,7 +262,7 @@ export default function StudioForm({
     if (!isEdit) return
     setDeleting(true)
     try {
-      const res = await fetchWithJwtRetry(
+      const res = await apiFetch(
         `/api/studios/${encodeURIComponent(initialStudio.id)}`,
         { method: "DELETE" },
       )

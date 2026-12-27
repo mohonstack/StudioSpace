@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { apiFetch } from "@/lib/api-client";
 import type { StudioReview } from "@/lib/data";
 
 type CurrentUser = {
@@ -19,19 +20,6 @@ type StudioReviewsProps = {
   currentUser?: CurrentUser;
   isOwner?: boolean;
 };
-
-async function fetchWithJwtRetry(url: string, options?: RequestInit) {
-  let res = await fetch(url, options);
-  if (res.status === 401) {
-    const refreshed = await fetch("/api/token", { method: "POST" }).then(
-      (r) => r.ok,
-    );
-    if (refreshed) {
-      res = await fetch(url, options);
-    }
-  }
-  return res;
-}
 
 function formatDate(raw: string | null) {
   if (!raw) return "";
@@ -120,7 +108,7 @@ export default function StudioReviews({
 
     setSubmitting(true);
     try {
-      const res = await fetchWithJwtRetry(
+      const res = await apiFetch(
         `/api/studios/${encodeURIComponent(studioId)}/reviews`,
         {
           method: "POST",
@@ -158,7 +146,7 @@ export default function StudioReviews({
   async function handleDelete(reviewId: string) {
     setDeletingId(reviewId);
     try {
-      const res = await fetchWithJwtRetry(
+      const res = await apiFetch(
         `/api/studios/${encodeURIComponent(studioId)}/reviews/${encodeURIComponent(reviewId)}`,
         { method: "DELETE" },
       );

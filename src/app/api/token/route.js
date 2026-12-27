@@ -23,6 +23,26 @@ import { auth } from "@/lib/auth"
 const COOKIE_NAME = "studiospace_token"
 const EXPIRES_IN_SECONDS = 60 * 60 * 12 // 12 hours
 
+function getCookieOptions(maxAge = EXPIRES_IN_SECONDS) {
+  const isProd = process.env.NODE_ENV === "production"
+  // Allow explicit cross-site deploys (COOKIE_SAMESITE=none requires HTTPS Secure).
+  const sameSite =
+    isProd && process.env.COOKIE_SAMESITE === "none" ? "none" : "lax"
+  const secure =
+    process.env.COOKIE_SECURE === "true"
+      ? true
+      : process.env.COOKIE_SECURE === "false"
+        ? false
+        : isProd
+  return {
+    httpOnly: true,
+    secure: sameSite === "none" ? true : secure,
+    sameSite,
+    path: "/",
+    maxAge,
+  }
+}
+
 /** Builds the signed token from the verified session (never from input). */
 async function mintToken() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -40,26 +60,20 @@ async function mintToken() {
       image: user.image || "",
     },
     secret,
-    { expiresIn: EXPIRES_IN_SECONDS },
+    { algorithm: "HS256", expiresIn: EXPIRES_IN_SECONDS },
   )
   return { token, user }
 }
 
-/** HTTPOnly + SameSite=Lax: invisible to page JS, sent on same-site requests. */
+/** HTTPOnly + SameSite=Lax (or None over HTTPS when configured). */
 async function setJwtCookie(token) {
   const cookieStore = await cookies()
-  cookieStore.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: EXPIRES_IN_SECONDS,
-  })
+  cookieStore.set(COOKIE_NAME, token, getCookieOptions(EXPIRES_IN_SECONDS))
 }
 
 async function clearJwtCookie() {
   const cookieStore = await cookies()
-  cookieStore.delete(COOKIE_NAME)
+  cookieStore.set(COOKIE_NAME, "", getCookieOptions(0))
 }
 
 /** POST — mint for the current session; 401 when not signed in. */

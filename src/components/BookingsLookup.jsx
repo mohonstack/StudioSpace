@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { apiFetch } from "@/lib/api-client"
 import CancelBookingModal from "@/components/CancelBookingModal"
 
 const STATUS_FILTERS = ["All", "Pending", "Confirmed", "Completed", "Cancelled"]
@@ -35,19 +36,6 @@ function formatEndTime(booking) {
   return `${String(start + (booking.hours || 1)).padStart(2, "0")}:00`
 }
 
-async function fetchWithJwtRetry(url, options) {
-  let res = await fetch(url, options)
-  if (res.status === 401) {
-    const minted = await fetch("/api/token", { method: "POST" }).then(
-      (r) => r.ok,
-    )
-    if (minted) {
-      res = await fetch(url, options)
-    }
-  }
-  return res
-}
-
 /**
  * Displays the authenticated user's own reservations (GET /api/bookings).
  * Shows status badges (Pending, Confirmed, Completed, Cancelled), filter tabs,
@@ -66,9 +54,7 @@ export default function BookingsLookup() {
     let alive = true
     ;(async () => {
       try {
-        const res = await fetchWithJwtRetry("/api/bookings", {
-          cache: "no-store",
-        })
+        const res = await apiFetch("/api/bookings")
 
         if (res.status === 401) {
           if (alive) router.replace("/login?next=/my-bookings")
@@ -112,7 +98,7 @@ export default function BookingsLookup() {
     if (!cancelTarget) return
     setCancelling(true)
     try {
-      const res = await fetchWithJwtRetry(
+      const res = await apiFetch(
         `/api/bookings/${encodeURIComponent(cancelTarget._id)}/cancel`,
         { method: "PATCH" },
       )

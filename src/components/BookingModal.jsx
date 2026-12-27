@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { apiFetch } from "@/lib/api-client"
 
 function todayISO() {
   const d = new Date()
@@ -13,19 +14,6 @@ function todayISO() {
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`
-}
-
-async function fetchWithJwtRetry(url, options) {
-  let res = await fetch(url, options)
-  if (res.status === 401) {
-    const refreshed = await fetch("/api/token", { method: "POST" }).then(
-      (r) => r.ok,
-    )
-    if (refreshed) {
-      res = await fetch(url, options)
-    }
-  }
-  return res
 }
 
 /**
@@ -179,7 +167,7 @@ export default function BookingModal({
 
     setSubmitting(true)
     try {
-      const res = await fetchWithJwtRetry("/api/bookings", {
+      const res = await apiFetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

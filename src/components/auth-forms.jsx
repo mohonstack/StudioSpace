@@ -25,7 +25,10 @@ import {
 
 /** Exchanges the fresh BetterAuth session for the HTTPOnly JWT cookie. */
 async function mintJwt() {
-  const res = await fetch("/api/token", { method: "POST" })
+  const res = await fetch("/api/token", {
+    method: "POST",
+    credentials: "include",
+  })
   return res.ok
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { apiFetch } from "@/lib/api-client"
 import DeleteStudioModal from "@/components/DeleteStudioModal"
 
 /**
@@ -22,19 +23,7 @@ export default function MyListingsClient() {
     let alive = true
     ;(async () => {
       try {
-        let res = await fetch("/api/studios/mine", { cache: "no-store" })
-
-        if (res.status === 401) {
-          const minted = await fetch("/api/token", { method: "POST" }).then(
-            (r) => r.ok,
-          )
-          if (minted) {
-            res = await fetch("/api/studios/mine", { cache: "no-store" })
-          } else {
-            if (alive) router.replace("/login?next=/my-listings")
-            return
-          }
-        }
+        const res = await apiFetch("/api/studios/mine")
 
         if (res.status === 401) {
           if (alive) router.replace("/login?next=/my-listings")
@@ -66,23 +55,13 @@ export default function MyListingsClient() {
     if (!deleteTarget) return
     setDeleting(true)
     try {
-      let res = await fetch(
+      const res = await apiFetch(
         `/api/studios/${encodeURIComponent(deleteTarget.id)}`,
         { method: "DELETE" },
       )
       if (res.status === 401) {
-        const minted = await fetch("/api/token", { method: "POST" }).then(
-          (r) => r.ok,
-        )
-        if (minted) {
-          res = await fetch(
-            `/api/studios/${encodeURIComponent(deleteTarget.id)}`,
-            { method: "DELETE" },
-          )
-        } else {
-          router.replace("/login?next=/my-listings")
-          return
-        }
+        router.replace("/login?next=/my-listings")
+        return
       }
 
       const data = await res.json().catch(() => ({}))

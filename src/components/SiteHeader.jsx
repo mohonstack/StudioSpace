@@ -28,13 +28,13 @@ export default function SiteHeader() {
   useEffect(() => {
     if (isPending || !session?.user || minted.current) return
     minted.current = true
-    fetch("/api/token", { method: "POST" }).catch(() => {})
+    fetch("/api/token", { method: "POST", credentials: "include" }).catch(() => {})
   }, [isPending, session])
 
   async function signOut() {
     setMenuOpen(false)
     await authClient.signOut().catch(() => {})
-    await fetch("/api/token", { method: "DELETE" }).catch(() => {})
+    await fetch("/api/token", { method: "DELETE", credentials: "include" }).catch(() => {})
     minted.current = false
     toast.success("Signed out — see you soon!")
     router.push("/")

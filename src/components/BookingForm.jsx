@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { toast } from "sonner"
+import { apiFetch } from "@/lib/api-client"
 
 /**
  * Sidebar booking form with live availability.
@@ -67,27 +68,11 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
     setSubmitting(true)
     try {
       const endTime = formatHour(startHour + hours)
-      let res = await fetch("/api/bookings", {
+      const res = await apiFetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studioId, date, startTime: selected, endTime }),
       })
-
-      if (res.status === 401) {
-        const refreshed = await fetch("/api/token", { method: "POST" }).then(
-          (r) => r.ok,
-        )
-        if (refreshed) {
-          res = await fetch("/api/bookings", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ studioId, date, startTime: selected, endTime }),
-          })
-        } else {
-          router.push(`/login?next=${encodeURIComponent(`/studios/${studioId}`)}`)
-          return
-        }
-      }
 
       if (res.status === 401) {
         router.push(`/login?next=${encodeURIComponent(`/studios/${studioId}`)}`)
