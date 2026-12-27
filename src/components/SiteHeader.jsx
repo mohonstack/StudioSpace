@@ -78,7 +78,7 @@ export default function SiteHeader() {
                 My listings
               </Link>
               <Link
-                href="/bookings"
+                href="/my-bookings"
                 className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               >
                 My bookings
@@ -129,7 +129,7 @@ export default function SiteHeader() {
                       My listings
                     </Link>
                     <Link
-                      href="/bookings"
+                      href="/my-bookings"
                       onClick={() => setMenuOpen(false)}
                       className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
                     >

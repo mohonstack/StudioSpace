@@ -3,19 +3,19 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { toast } from "sonner"
 
 /**
- * Booking form with live availability.
- *
- * Identity is NEVER taken from this form: name/email are stripped on the
- * server from the verified session (JWT cookie -> MongoDB). The form only
- * collects what is genuinely client input: studio, date, time, duration.
- * An unauthenticated submit (401) sends the visitor to /login?next=… and
- * back to this studio afterwards.
+ * Sidebar booking form with live availability.
+ * Submits reservations with status "Pending" and computes identity/price server-side.
  */
 function todayISO() {
   const d = new Date()
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+function formatHour(hour) {
+  return `${String(hour).padStart(2, "0")}:00`
 }
 
 export default function BookingForm({ studioId, openHour, closeHour }) {
@@ -30,15 +30,14 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
   const [submitting, setSubmitting] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
-  // Availability fetch: no setState runs synchronously in the effect body
-  // (initial loading/selection state is already correct); updates happen in
-  // the async continuation. Date changes re-enable loading from the input's
-  // onChange handler instead.
   useEffect(() => {
     let alive = true
     ;(async () => {
       try {
-        const res = await fetch(`/api/studios/${studioId}/availability?date=${date}`)
+        const res = await fetch(
+          `/api/studios/${studioId}/availability?date=${date}`,
+          { cache: "no-store" },
+        )
         const data = await res.json()
         if (alive) setSlots(data.slots ?? null)
       } catch {
@@ -55,7 +54,7 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
   const startHour = selected ? parseInt(selected.slice(0, 2), 10) : null
   const maxHours = Math.min(
     12,
-    startHour !== null ? (closeHour === 24 ? 24 : closeHour) - startHour : 12
+    startHour !== null ? (closeHour === 24 ? 24 : closeHour) - startHour : 12,
   )
 
   async function submit(e) {
@@ -67,28 +66,48 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
     }
     setSubmitting(true)
     try {
-      // NOTE: no name/email here — the server fills them from the session.
-      const res = await fetch("/api/bookings", {
+      const endTime = formatHour(startHour + hours)
+      let res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studioId, date, startTime: selected, hours }),
+        body: JSON.stringify({ studioId, date, startTime: selected, endTime }),
       })
 
       if (res.status === 401) {
-        // Not signed in (or JWT expired): sign in and come back.
+        const refreshed = await fetch("/api/token", { method: "POST" }).then(
+          (r) => r.ok,
+        )
+        if (refreshed) {
+          res = await fetch("/api/bookings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ studioId, date, startTime: selected, endTime }),
+          })
+        } else {
+          router.push(`/login?next=${encodeURIComponent(`/studios/${studioId}`)}`)
+          return
+        }
+      }
+
+      if (res.status === 401) {
         router.push(`/login?next=${encodeURIComponent(`/studios/${studioId}`)}`)
         return
       }
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.message ?? "Something went wrong.")
-        setReloadKey((k) => k + 1) // slot was taken — refresh availability
+        const msg = data.message ?? "Something went wrong."
+        setError(msg)
+        toast.error(msg)
+        setReloadKey((k) => k + 1)
       } else {
         setBooking(data.booking)
+        toast.success("Booking submitted with status: Pending!")
       }
     } catch {
-      setError("Network error — please try again.")
+      const msg = "Network error — please try again."
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSubmitting(false)
     }
@@ -96,18 +115,24 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
 
   if (booking) {
     return (
-      <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-6 text-center">
-        <div className="text-4xl">✅</div>
-        <h3 className="mt-2 text-lg font-semibold text-emerald-300">Booking confirmed!</h3>
+      <div className="rounded-xl border border-amber-700/70 bg-amber-950/30 p-6 text-center">
+        <div className="text-4xl">🕒</div>
+        <h3 className="mt-2 text-lg font-semibold text-amber-300">
+          Booking request submitted!
+        </h3>
         <p className="mt-1 text-sm text-zinc-300">
-          {booking.date} at {booking.startTime} · {booking.hours}h ·{" "}
-          <span className="font-mono">{booking._id}</span>
+          {booking.date} · {booking.startTime}–{booking.endTime} ({booking.hours}h)
         </p>
-        <p className="mt-3 text-sm text-zinc-400">
+        <p className="mt-2">
+          <span className="inline-flex rounded-full border border-amber-700/60 bg-amber-950/60 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+            Status: {booking.status}
+          </span>
+        </p>
+        <p className="mt-3 text-xs text-zinc-400">
           Signed in as <span className="text-zinc-200">{booking.email}</span>
         </p>
         <Link
-          href="/bookings"
+          href="/my-bookings"
           className="mt-4 inline-block rounded-lg bg-white px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-zinc-200"
         >
           View my bookings
@@ -126,8 +151,8 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
           min={todayISO()}
           onChange={(e) => {
             setDate(e.target.value)
-            setLoading(true) // effect refetches for the new date
-            setSelected(null) // old slots no longer apply
+            setLoading(true)
+            setSelected(null)
           }}
           className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
         />
@@ -135,7 +160,10 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
 
       <div>
         <label className="mb-1.5 block text-sm font-medium text-zinc-300">
-          Start time <span className="text-zinc-500">({openHour}:00–{closeHour}:00)</span>
+          Start time{" "}
+          <span className="text-zinc-500">
+            ({openHour}:00–{closeHour}:00)
+          </span>
         </label>
         {loading ? (
           <p className="text-sm text-zinc-500">Loading availability…</p>
@@ -168,7 +196,9 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
       </div>
 
       <div>
-        <label className="mb-1.5 block text-sm font-medium text-zinc-300">Duration</label>
+        <label className="mb-1.5 block text-sm font-medium text-zinc-300">
+          Duration
+        </label>
         <select
           value={hours}
           onChange={(e) => setHours(Number(e.target.value))}
@@ -178,13 +208,14 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
           {Array.from({ length: maxHours }, (_, i) => i + 1).map((h) => (
             <option key={h} value={h}>
               {h} hour{h > 1 ? "s" : ""}
+              {selected ? ` (until ${formatHour(startHour + h)})` : ""}
             </option>
           ))}
         </select>
       </div>
 
       <p className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-500">
-        You&apos;ll book as your signed-in account — no name or email needed here.
+        Bookings are saved with status <span className="text-amber-300">Pending</span> under your signed-in account.
       </p>
 
       {error && (
@@ -198,7 +229,11 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
         disabled={submitting || !selected}
         className="h-11 rounded-lg bg-white text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {submitting ? "Booking…" : selected ? `Book ${selected} · ${hours}h` : "Select a time"}
+        {submitting
+          ? "Submitting…"
+          : selected
+            ? `Request ${selected}–${formatHour(startHour + hours)}`
+            : "Select a time"}
       </button>
     </form>
   )

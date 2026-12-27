@@ -32,7 +32,7 @@ export default async function Home() {
               Browse studios
             </Link>
             <Link
-              href="/bookings"
+              href="/my-bookings"
               className="rounded-lg border border-zinc-700 px-5 py-3 text-sm font-semibold text-zinc-200 hover:bg-zinc-900"
             >
               View my bookings

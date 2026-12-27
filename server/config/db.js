@@ -132,6 +132,7 @@ async function connectDB() {
   await db.collection("studios").createIndex({ type: 1, rating: -1 });
   await db.collection("studios").createIndex({ hostEmail: 1, createdAt: -1 });
   await db.collection("bookings").createIndex({ email: 1, date: -1 });
+  await db.collection("bookings").createIndex({ userId: 1, createdAt: -1 });
   await db.collection("bookings").createIndex({ studioId: 1, date: 1 });
 
   console.log("MongoDB connected:", db.databaseName);

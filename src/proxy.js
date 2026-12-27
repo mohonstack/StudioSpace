@@ -20,7 +20,13 @@ const JWT_COOKIE = "studiospace_token"
 const SESSION_COOKIE = "better-auth.session_token"
 
 /** Routes that require a signed-in user. */
-const PRIVATE_PATHS = ["/bookings", "/add-studio", "/my-listings", "/studios/edit"]
+const PRIVATE_PATHS = [
+  "/bookings",
+  "/my-bookings",
+  "/add-studio",
+  "/my-listings",
+  "/studios/edit",
+]
 
 function isPrivate(pathname) {
   return PRIVATE_PATHS.some(
@@ -102,6 +108,7 @@ export default async function proxy(request) {
 export const config = {
   matcher: [
     "/bookings/:path*",
+    "/my-bookings/:path*",
     "/add-studio/:path*",
     "/my-listings/:path*",
     "/studios/edit/:path*",

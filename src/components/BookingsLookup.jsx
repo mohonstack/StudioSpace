@@ -1,134 +1,349 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { toast } from "sonner"
+import CancelBookingModal from "@/components/CancelBookingModal"
+
+const STATUS_FILTERS = ["All", "Pending", "Confirmed", "Completed", "Cancelled"]
+
+const STATUS_STYLES = {
+  Pending:
+    "border-amber-700/60 bg-amber-950/50 text-amber-300",
+  Confirmed:
+    "border-emerald-700/60 bg-emerald-950/50 text-emerald-300",
+  Completed:
+    "border-sky-700/60 bg-sky-950/50 text-sky-300",
+  Cancelled:
+    "border-zinc-700 bg-zinc-800/70 text-zinc-400",
+}
+
+function normalizeStatus(raw) {
+  const value = String(raw || "").trim().toLowerCase()
+  if (value === "pending") return "Pending"
+  if (value === "confirmed") return "Confirmed"
+  if (value === "completed") return "Completed"
+  if (value === "cancelled" || value === "canceled") return "Cancelled"
+  return "Pending"
+}
+
+function formatEndTime(booking) {
+  if (booking.endTime) return booking.endTime
+  const start = parseInt(String(booking.startTime).slice(0, 2), 10)
+  if (Number.isNaN(start)) return ""
+  return `${String(start + (booking.hours || 1)).padStart(2, "0")}:00`
+}
+
+async function fetchWithJwtRetry(url, options) {
+  let res = await fetch(url, options)
+  if (res.status === 401) {
+    const minted = await fetch("/api/token", { method: "POST" }).then(
+      (r) => r.ok,
+    )
+    if (minted) {
+      res = await fetch(url, options)
+    }
+  }
+  return res
+}
 
 /**
- * "My bookings" — the list comes from the JWT cookie, never from an email
- * the visitor types: GET /api/bookings needs no query at all, the server
- * scopes the result to the authenticated identity.
+ * Displays the authenticated user's own reservations (GET /api/bookings).
+ * Shows status badges (Pending, Confirmed, Completed, Cancelled), filter tabs,
+ * and allows cancellation ONLY for Pending bookings with a confirmation modal.
  */
 export default function BookingsLookup() {
   const router = useRouter()
   const [bookings, setBookings] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [statusFilter, setStatusFilter] = useState("All")
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelling, setCancelling] = useState(false)
 
-  // No setState runs synchronously here (loading/error already start in the
-  // right state for the mount fetch) — updates happen after the awaits, so
-  // the effect body itself never triggers a cascading render.
-  const fetchBookings = useCallback(
-    async ({ retry = true } = {}) => {
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
       try {
-        let res = await fetch("/api/bookings")
-
-        // JWT missing/expired but session alive → mint once and retry, so a
-        // refresh never dumps an authenticated user out of this page.
-        if (res.status === 401 && retry) {
-          const minted = await fetch("/api/token", { method: "POST" }).then((r) => r.ok)
-          if (minted) {
-            res = await fetch("/api/bookings")
-          } else {
-            router.replace("/login?next=/bookings")
-            return
-          }
-        }
+        const res = await fetchWithJwtRetry("/api/bookings", {
+          cache: "no-store",
+        })
 
         if (res.status === 401) {
-          router.replace("/login?next=/bookings")
+          if (alive) router.replace("/login?next=/my-bookings")
           return
         }
 
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
+        if (!alive) return
         if (!res.ok) {
-          setError(data.message ?? "Could not load bookings.")
+          setError(data?.message ?? "Could not load bookings.")
           setBookings(null)
         } else {
-          setBookings(data.bookings)
+          setError(null)
+          const list = Array.isArray(data.bookings)
+            ? data.bookings.map((b) => ({
+                ...b,
+                status: normalizeStatus(b.status),
+              }))
+            : []
+          setBookings(list)
         }
       } catch {
-        setError("Network error — please try again.")
+        if (alive) setError("Network error — please try again.")
       } finally {
-        setLoading(false)
+        if (alive) setLoading(false)
       }
-    },
-    [router],
-  )
+    })()
 
-  useEffect(() => {
-    fetchBookings()
-  }, [fetchBookings])
+    return () => {
+      alive = false
+    }
+  }, [router])
 
-  async function cancel(id) {
-    setError(null)
+  const filteredBookings = useMemo(() => {
+    if (!Array.isArray(bookings)) return []
+    if (statusFilter === "All") return bookings
+    return bookings.filter((b) => normalizeStatus(b.status) === statusFilter)
+  }, [bookings, statusFilter])
+
+  async function confirmCancel() {
+    if (!cancelTarget) return
+    setCancelling(true)
     try {
-      // Ownership is checked server-side against the JWT identity — no
-      // email is sent from here.
-      const res = await fetch(`/api/bookings/${id}/cancel`, { method: "PATCH" })
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.message ?? "Could not cancel.")
-      } else {
-        await fetchBookings({ retry: false })
+      const res = await fetchWithJwtRetry(
+        `/api/bookings/${encodeURIComponent(cancelTarget._id)}/cancel`,
+        { method: "PATCH" },
+      )
+
+      if (res.status === 401) {
+        toast.error("Session expired. Please sign in again.")
+        router.replace("/login?next=/my-bookings")
+        return
       }
+
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error(data?.message ?? "Could not cancel booking.")
+        return
+      }
+
+      setBookings((prev) =>
+        prev
+          ? prev.map((item) =>
+              item._id === cancelTarget._id
+                ? { ...item, status: "Cancelled" }
+                : item,
+            )
+          : [],
+      )
+      toast.success("Booking cancelled.")
+      setCancelTarget(null)
+      router.refresh()
     } catch {
-      setError("Network error — please try again.")
+      toast.error("Network error — please try again.")
+    } finally {
+      setCancelling(false)
     }
   }
 
   if (loading) {
-    return <p className="py-10 text-center text-zinc-500">Loading your bookings…</p>
+    return (
+      <div className="flex flex-col gap-3">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-28 animate-pulse rounded-2xl border border-zinc-800 bg-zinc-900/60"
+          />
+        ))}
+      </div>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <>
       {error && (
-        <p className="rounded-lg border border-red-800 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+        <p className="mb-5 rounded-xl border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">
           {error}
         </p>
       )}
 
-      {bookings !== null && bookings.length === 0 && (
-        <p className="py-10 text-center text-zinc-500">
-          No bookings yet —{" "}
-          <Link href="/studios" className="text-violet-400 hover:text-violet-300">
-            browse studios
-          </Link>{" "}
-          to book your first session.
-        </p>
+      {bookings && bookings.length > 0 && (
+        <div
+          className="mb-5 flex flex-wrap gap-2"
+          role="group"
+          aria-label="Filter bookings by status"
+        >
+          {STATUS_FILTERS.map((status) => {
+            const count =
+              status === "All"
+                ? bookings.length
+                : bookings.filter((b) => normalizeStatus(b.status) === status)
+                    .length
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                aria-pressed={statusFilter === status}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  statusFilter === status
+                    ? "bg-white text-zinc-950"
+                    : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
+                }`}
+              >
+                <span>{status}</span>
+                <span
+                  className={
+                    statusFilter === status ? "text-zinc-600" : "text-zinc-500"
+                  }
+                >
+                  {count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
       )}
 
-      {bookings?.map((b) => (
-        <div
-          key={b._id}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-4"
-        >
-          <div>
-            <div className="font-medium text-zinc-100">
-              {b.studioName || b.studioId}
-              {b.status === "cancelled" && (
-                <span className="ml-2 rounded-full border border-zinc-700 px-2 py-0.5 text-xs font-normal text-zinc-400">
-                  cancelled
-                </span>
-              )}
-            </div>
-            <div className="text-sm text-zinc-400">
-              {b.date} · {b.startTime} · {b.hours}h · ${b.pricePerHour * b.hours}
-            </div>
-          </div>
-
-          {b.status === "confirmed" && (
-            <button
-              type="button"
-              onClick={() => cancel(b._id)}
-              className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 hover:bg-red-950/40"
-            >
-              Cancel
-            </button>
-          )}
+      {bookings !== null && bookings.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-16 text-center">
+          <div className="text-4xl">📅</div>
+          <h2 className="mt-3 text-lg font-semibold text-white">
+            No bookings yet
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-sm text-zinc-400">
+            Browse available studios and submit your first booking request.
+          </p>
+          <Link
+            href="/studios"
+            className="mt-6 inline-flex h-10 items-center rounded-lg bg-white px-5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200"
+          >
+            Browse studios
+          </Link>
         </div>
-      ))}
-    </div>
+      ) : filteredBookings.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
+          <p className="text-sm text-zinc-400">
+            No <span className="font-medium text-zinc-200">{statusFilter}</span>{" "}
+            bookings found.
+          </p>
+          <button
+            type="button"
+            onClick={() => setStatusFilter("All")}
+            className="mt-4 rounded-lg border border-zinc-700 px-4 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+          >
+            Show all bookings
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {filteredBookings.map((b) => {
+            const status = normalizeStatus(b.status)
+            const badgeClass = STATUS_STYLES[status] || STATUS_STYLES.Pending
+            const total =
+              typeof b.totalPrice === "number"
+                ? b.totalPrice
+                : (Number(b.pricePerHour) || 0) * (Number(b.hours) || 1)
+            const endTime = formatEndTime(b)
+
+            return (
+              <article
+                key={b._id}
+                className="flex flex-col gap-4 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Link
+                      href={`/studios/${b.studioId}`}
+                      className="text-lg font-semibold text-white hover:text-violet-300"
+                    >
+                      {b.studioName || b.studioId}
+                    </Link>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeClass}`}
+                    >
+                      {status}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-300">
+                    <span>📅 {b.date}</span>
+                    <span>
+                      🕒 {b.startTime}
+                      {endTime ? `–${endTime}` : ""} ({b.hours}h)
+                    </span>
+                    <span className="font-semibold text-white">${total}</span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+                    {b.guests !== undefined && (
+                      <span>
+                        Guests: <span className="text-zinc-200">{b.guests}</span>
+                      </span>
+                    )}
+                    {b.purpose && (
+                      <span>
+                        Purpose:{" "}
+                        <span className="text-zinc-200">{b.purpose}</span>
+                      </span>
+                    )}
+                    {b.contactPhone && (
+                      <span>
+                        Phone:{" "}
+                        <span className="text-zinc-200">{b.contactPhone}</span>
+                      </span>
+                    )}
+                    {typeof b.securityDeposit === "number" &&
+                      b.securityDeposit > 0 && (
+                        <span>
+                          Deposit:{" "}
+                          <span className="text-zinc-200">
+                            ${b.securityDeposit}
+                          </span>
+                        </span>
+                      )}
+                  </div>
+
+                  {b.notes && (
+                    <p className="mt-1 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-xs text-zinc-400">
+                      {b.notes}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                  <Link
+                    href={`/studios/${b.studioId}`}
+                    className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+                  >
+                    View studio
+                  </Link>
+
+                  {status === "Pending" && (
+                    <button
+                      type="button"
+                      onClick={() => setCancelTarget(b)}
+                      className="rounded-lg border border-red-900/70 bg-red-950/30 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-950/60"
+                    >
+                      Cancel booking
+                    </button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+
+      <CancelBookingModal
+        open={Boolean(cancelTarget)}
+        booking={cancelTarget}
+        cancelling={cancelling}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={confirmCancel}
+      />
+    </>
   )
 }

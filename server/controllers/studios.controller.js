@@ -753,12 +753,22 @@ export async function getAvailability(req, res) {
 
   const taken = new Set();
   const dayBookings = await bookings
-    .find({ studioId: studio.id, date: String(date), status: "confirmed" })
+    .find({
+      studioId: studio.id,
+      date: String(date),
+      status: { $in: ["Pending", "pending", "Confirmed", "confirmed"] },
+    })
     .toArray();
   for (const b of dayBookings) {
     const start = parseInt(String(b.startTime).slice(0, 2), 10);
     if (Number.isNaN(start)) continue;
-    for (let h = 0; h < b.hours; h++) taken.add(start + h);
+    const dur =
+      Number.isInteger(b.hours) && b.hours > 0
+        ? b.hours
+        : b.endTime
+          ? Math.max(1, parseInt(String(b.endTime).slice(0, 2), 10) - start)
+          : 1;
+    for (let h = 0; h < dur; h++) taken.add(start + h);
   }
 
   const open = studio.openHour;

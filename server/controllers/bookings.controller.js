@@ -2,99 +2,226 @@
  * Bookings controller — reservation creation, lookup and cancellation.
  *
  * Security model (never trust the frontend):
- *   - `name` / `email` are taken from `req.user` (re-read from MongoDB by
- *     requireAuth after verifying the HTTPOnly JWT) — request bodies that
- *     try to book as someone else are silently ignored, never honoured
- *   - price is read from the live studio document, never the body
- *   - `status` is written by the server: new bookings always start
- *     `confirmed`; only the owner (matched against the JWT identity) can
- *     cancel
- *   - listing is always scoped to the caller's own email
- *
- * Data rules (ported from the working frontend, src/lib/data.ts):
- *   - duration: integer 1–12 hours
- *   - start time: whole hour ("14:00")
- *   - the whole range must fit inside the studio's open/close hours
- *   - every requested hour must be free — overlap is rejected with 409
- *     naming the first taken slot
+ *   - `userId`, `name`, `email` are taken from `req.user` (re-read from
+ *     MongoDB by requireAuth after verifying the HTTPOnly JWT)
+ *   - price & security deposit are read from the live studio document
+ *   - `status` is always written by the server: new bookings start "Pending";
+ *     only the owner can cancel, and ONLY while status is "Pending"
+ *   - listing is always scoped to the caller's own account
  */
 import { ObjectId } from "mongodb";
 import { ApiError } from "../middleware/error.js";
 import { collections } from "../config/db.js";
 import { parsePagination, DATE_RE, TIME_RE } from "../middleware/validate.js";
 
+const ACTIVE_STATUSES = ["Pending", "pending", "Confirmed", "confirmed"];
+const PENDING_STATUSES = ["Pending", "pending"];
+const PHONE_RE = /^[+\d][\d\s\-()]{5,24}$/;
+
 function parseId(id) {
   if (!ObjectId.isValid(id)) throw new ApiError(400, "Invalid booking id.");
   return new ObjectId(id);
 }
 
+function normalizeStatus(raw) {
+  const value = String(raw || "").trim().toLowerCase();
+  if (value === "pending") return "Pending";
+  if (value === "confirmed") return "Confirmed";
+  if (value === "completed") return "Completed";
+  if (value === "cancelled" || value === "canceled") return "Cancelled";
+  return "Pending";
+}
+
+function isBookingOwner(booking, user) {
+  if (!booking || !user) return false;
+  if (booking.userId && String(booking.userId) === String(user.id)) return true;
+  if (booking.email && booking.email === user.email) return true;
+  return false;
+}
+
+function ownerQuery(user) {
+  const matches = [];
+  if (user.id) matches.push({ userId: user.id });
+  if (user.email) matches.push({ email: user.email });
+  return matches.length === 1 ? matches[0] : { $or: matches };
+}
+
+function formatHour(hour) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function serializeBooking(doc) {
+  return {
+    ...doc,
+    status: normalizeStatus(doc.status),
+  };
+}
+
 /**
  * POST /api/bookings  (requireAuth)
- * Body: studioId, date, startTime, hours — identity is NEVER in the body.
- * Returns 201 with the created booking.
+ * Body: studioId, date, startTime, endTime (or legacy hours),
+ *       guests?, purpose?, contactPhone?, notes?
+ * Identity, pricing, and status ("Pending") are strictly set server-side.
  */
 export async function createBooking(req, res) {
   const { studios, bookings } = collections();
-  const { studioId, date, startTime, hours } = req.body || {};
+  const {
+    studioId,
+    date,
+    startTime,
+    endTime,
+    hours: legacyHours,
+    guests,
+    purpose,
+    contactPhone,
+    notes,
+  } = req.body || {};
 
-  // ---- field validation (400) ------------------------------------------
+  // ---- core date/time validation (400) ---------------------------------
   if (!studioId || typeof studioId !== "string") {
     throw new ApiError(400, "studioId is required.");
   }
   if (!date || !DATE_RE.test(String(date))) {
-    throw new ApiError(400, "date is required (YYYY-MM-DD).");
+    throw new ApiError(400, "Booking date is required (YYYY-MM-DD).");
   }
   if (!startTime || !TIME_RE.test(String(startTime))) {
-    throw new ApiError(400, "startTime is required (HH:00, whole hour).");
-  }
-  if (!Number.isInteger(hours) || hours < 1 || hours > 12) {
-    throw new ApiError(400, "hours must be an integer between 1 and 12.");
+    throw new ApiError(400, "Start time is required (HH:00, whole hour).");
   }
 
-  // ---- studio rules (404 / 422) ----------------------------------------
+  const startHour = parseInt(String(startTime).slice(0, 2), 10);
+  if (Number.isNaN(startHour) || startHour < 0 || startHour > 23) {
+    throw new ApiError(400, "Invalid start time.");
+  }
+
+  let endHour;
+  let hours;
+
+  if (endTime !== undefined && endTime !== null && String(endTime).trim() !== "") {
+    const endStr = String(endTime).trim();
+    if (!TIME_RE.test(endStr)) {
+      throw new ApiError(400, "End time must use HH:00 format.");
+    }
+    endHour = parseInt(endStr.slice(0, 2), 10);
+    if (Number.isNaN(endHour) || endHour <= startHour || endHour > 24) {
+      throw new ApiError(400, "End time must be later than start time.");
+    }
+    hours = endHour - startHour;
+  } else if (legacyHours !== undefined) {
+    if (!Number.isInteger(legacyHours) || legacyHours < 1 || legacyHours > 12) {
+      throw new ApiError(400, "hours must be an integer between 1 and 12.");
+    }
+    hours = legacyHours;
+    endHour = startHour + hours;
+  } else {
+    throw new ApiError(400, "End time is required.");
+  }
+
+  if (hours < 1 || hours > 12) {
+    throw new ApiError(400, "Booking duration must be between 1 and 12 hours.");
+  }
+
+  // ---- studio existence & operating hours (404 / 422) ------------------
   const studio = await studios.findOne({ id: studioId });
   if (!studio) throw new ApiError(404, "Studio not found.");
 
-  const startHour = parseInt(String(startTime).slice(0, 2), 10);
-  const endHour = startHour + hours;
   const close = studio.closeHour; // 24 = around the clock
   if (startHour < studio.openHour || endHour > close) {
     throw new ApiError(
       422,
-      `Studio is open ${studio.openHour}:00–${close}:00 — that range does not fit.`,
+      `Studio is open ${formatHour(studio.openHour)}–${formatHour(close)} — that range does not fit.`,
     );
   }
 
-  // ---- overlap check (409) ---------------------------------------------
+  // ---- additional booking details --------------------------------------
+  const guestCount =
+    guests === undefined || guests === null || guests === ""
+      ? 1
+      : Number(guests);
+  const capacityLimit =
+    typeof studio.maxCapacity === "number" && studio.maxCapacity > 0
+      ? studio.maxCapacity
+      : 100;
+  if (!Number.isInteger(guestCount) || guestCount < 1) {
+    throw new ApiError(400, "Guest count must be a whole number of at least 1.");
+  }
+  if (guestCount > capacityLimit) {
+    throw new ApiError(
+      400,
+      `This studio accommodates up to ${capacityLimit} guests.`,
+    );
+  }
+
+  const normalizedPurpose =
+    typeof purpose === "string" ? purpose.trim().slice(0, 120) : "";
+  if (purpose !== undefined && normalizedPurpose.length < 2) {
+    throw new ApiError(400, "Please describe the purpose of your booking.");
+  }
+
+  const normalizedPhone =
+    typeof contactPhone === "string" ? contactPhone.trim() : "";
+  if (contactPhone !== undefined && normalizedPhone !== "" && !PHONE_RE.test(normalizedPhone)) {
+    throw new ApiError(400, "Please enter a valid contact phone number.");
+  }
+
+  const normalizedNotes =
+    typeof notes === "string" ? notes.trim().slice(0, 500) : "";
+
+  // ---- overlap check against Pending & Confirmed bookings (409) --------
   const dayBookings = await bookings
-    .find({ studioId, date: String(date), status: "confirmed" })
+    .find({
+      studioId: studio.id,
+      date: String(date),
+      status: { $in: ACTIVE_STATUSES },
+    })
     .toArray();
+
   const taken = new Set();
   for (const b of dayBookings) {
     const s = parseInt(String(b.startTime).slice(0, 2), 10);
     if (Number.isNaN(s)) continue;
-    for (let h = 0; h < b.hours; h++) taken.add(s + h);
+    const dur =
+      Number.isInteger(b.hours) && b.hours > 0
+        ? b.hours
+        : b.endTime
+          ? Math.max(1, parseInt(String(b.endTime).slice(0, 2), 10) - s)
+          : 1;
+    for (let h = 0; h < dur; h++) taken.add(s + h);
   }
+
   for (let h = 0; h < hours; h++) {
     const hour = startHour + h;
     if (taken.has(hour)) {
-      const time = `${String(hour).padStart(2, "0")}:00`;
-      throw new ApiError(409, `${time} is already booked. Pick another slot.`);
+      throw new ApiError(
+        409,
+        `${formatHour(hour)} is already reserved. Pick another time range.`,
+      );
     }
   }
 
-  // ---- persist: identity from the session, never the body ----------------
+  // ---- persist: identity, pricing, and Pending status from server ------
   const now = new Date();
+  const securityDeposit =
+    typeof studio.securityDeposit === "number" ? studio.securityDeposit : 0;
   const booking = {
-    studioId: studio.id,           // public slug, matches the frontend
-    studioName: studio.name,       // snapshot for cheap list rendering
+    studioId: studio.id,
+    studioName: studio.name,
+    studioLocation: studio.location || "",
+    studioImageUrl: studio.imageUrl || "",
     date: String(date),
-    startTime: String(startTime),
+    startTime: formatHour(startHour),
+    endTime: formatHour(endHour),
     hours,
-    name: req.user.name,           // ← from MongoDB via requireAuth
-    email: req.user.email,         // ← from MongoDB via requireAuth
-    pricePerHour: studio.pricePerHour, // snapshot at booking time
-    status: "confirmed",
+    guests: guestCount,
+    purpose: normalizedPurpose,
+    contactPhone: normalizedPhone,
+    notes: normalizedNotes,
+    userId: req.user.id,
+    name: req.user.name,
+    email: req.user.email,
+    pricePerHour: studio.pricePerHour,
+    securityDeposit,
+    totalPrice: studio.pricePerHour * hours,
+    status: "Pending",
     createdAt: now,
     updatedAt: now,
   };
@@ -102,24 +229,24 @@ export async function createBooking(req, res) {
   const result = await bookings.insertOne(booking);
   res.status(201).json({
     success: true,
-    message: "Booking confirmed.",
+    message: "Booking request submitted with status: Pending.",
     booking: { ...booking, _id: result.insertedId },
   });
 }
 
 /**
- * GET /api/bookings?page=1&limit=20  (requireAuth)
- * Always scoped to the caller's own email — no query param can widen it.
+ * GET /api/bookings?page=1&limit=50  (requireAuth)
+ * Always scoped to the caller's own account.
  */
 export async function listBookings(req, res) {
   const { bookings } = collections();
-  const filter = { email: req.user.email };
-  const { page, limit, skip } = parsePagination(req.query, 20);
+  const filter = ownerQuery(req.user);
+  const { page, limit, skip } = parsePagination(req.query, 50);
 
   const [items, total] = await Promise.all([
     bookings
       .find(filter)
-      .sort({ date: 1, startTime: 1 })
+      .sort({ createdAt: -1, date: -1, startTime: -1 })
       .skip(skip)
       .limit(limit)
       .toArray(),
@@ -128,7 +255,7 @@ export async function listBookings(req, res) {
 
   res.json({
     success: true,
-    bookings: items,
+    bookings: items.map(serializeBooking),
     total,
     page,
     pages: Math.ceil(total / limit) || 1,
@@ -136,21 +263,21 @@ export async function listBookings(req, res) {
 }
 
 /**
- * GET /api/bookings/:id  (requireAuth)
- * Owner only — the JWT identity decides, not anything in the request.
+ * GET /api/bookings/:id  (requireAuth, owner only)
  */
 export async function getBooking(req, res) {
   const { bookings } = collections();
   const booking = await bookings.findOne({ _id: parseId(req.params.id) });
   if (!booking) throw new ApiError(404, "Booking not found.");
-  if (booking.email !== req.user.email) throw new ApiError(403, "Not your booking.");
-  res.json({ success: true, booking });
+  if (!isBookingOwner(booking, req.user)) {
+    throw new ApiError(403, "You are not authorized to view this booking.");
+  }
+  res.json({ success: true, booking: serializeBooking(booking) });
 }
 
 /**
- * PATCH /api/bookings/:id/cancel  (requireAuth)
- * No body at all: ownership comes from the verified JWT identity, and only
- * confirmed bookings can be cancelled.
+ * PATCH /api/bookings/:id/cancel  (requireAuth, owner only, Pending only)
+ * Only bookings with status "Pending" can be cancelled.
  */
 export async function cancelBooking(req, res) {
   const { bookings } = collections();
@@ -158,18 +285,44 @@ export async function cancelBooking(req, res) {
 
   const booking = await bookings.findOne({ _id });
   if (!booking) throw new ApiError(404, "Booking not found.");
-  if (booking.email !== req.user.email) throw new ApiError(403, "Not your booking.");
-  if (booking.status !== "confirmed") {
-    throw new ApiError(409, `This booking is already ${booking.status}.`);
+  if (!isBookingOwner(booking, req.user)) {
+    throw new ApiError(403, "You are not authorized to cancel this booking.");
   }
 
-  // Conditional update: two concurrent cancels can't both "succeed".
+  const currentStatus = normalizeStatus(booking.status);
+  if (currentStatus !== "Pending") {
+    throw new ApiError(
+      409,
+      `Only pending bookings can be cancelled. This booking is ${currentStatus}.`,
+    );
+  }
+
+  const now = new Date();
   const updated = await bookings.findOneAndUpdate(
-    { _id, email: req.user.email, status: "confirmed" },
-    { $set: { status: "cancelled", updatedAt: new Date() } },
+    {
+      _id,
+      ...ownerQuery(req.user),
+      status: { $in: PENDING_STATUSES },
+    },
+    {
+      $set: {
+        status: "Cancelled",
+        cancelledAt: now,
+        updatedAt: now,
+      },
+    },
     { returnDocument: "after" },
   );
-  if (!updated) throw new ApiError(409, "Booking was already cancelled.");
+  if (!updated) {
+    throw new ApiError(
+      409,
+      "Only pending bookings can be cancelled. Refresh and try again.",
+    );
+  }
 
-  res.json({ success: true, message: "Booking cancelled.", booking: updated });
+  res.json({
+    success: true,
+    message: "Booking cancelled.",
+    booking: serializeBooking(updated),
+  });
 }

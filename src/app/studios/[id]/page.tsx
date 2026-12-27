@@ -60,6 +60,25 @@ export default async function StudioDetailPage({
     { label: "Location", value: studio.location },
   ];
 
+  const serializableStudio = {
+    id: studio.id,
+    name: studio.name,
+    type: studio.type,
+    pricePerHour: studio.pricePerHour,
+    securityDeposit: studio.securityDeposit ?? 0,
+    maxCapacity: studio.maxCapacity ?? 50,
+    openHour: studio.openHour,
+    closeHour: studio.closeHour,
+  };
+
+  const sessionUserSummary = user
+    ? {
+        id: String(user.id),
+        name: user.name || "",
+        email: user.email || "",
+      }
+    : null;
+
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">
       {/* Top breadcrumb + owner action */}
@@ -111,7 +130,10 @@ export default async function StudioDetailPage({
                 ${studio.pricePerHour}
                 <span className="text-sm font-normal text-zinc-400">/hr</span>
               </div>
-              <BookNowButton />
+              <BookNowButton
+                studio={serializableStudio}
+                currentUser={sessionUserSummary}
+              />
             </div>
           </div>
 
