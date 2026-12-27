@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 
 /**
  * Booking form with live availability.
@@ -17,12 +18,6 @@ function todayISO() {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-/** POST /api/token once (refreshes the HTTPOnly JWT), then retry. */
-async function refreshJwt() {
-  const res = await fetch("/api/token", { method: "POST" })
-  return res.ok
-}
-
 export default function BookingForm({ studioId, openHour, closeHour }) {
   const router = useRouter()
   const [date, setDate] = useState(todayISO)
@@ -33,24 +28,29 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
   const [error, setError] = useState(null)
   const [booking, setBooking] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
-  const fetchAvailability = useCallback(async () => {
-    setLoading(true)
-    setSelected(null)
-    try {
-      const res = await fetch(`/api/studios/${studioId}/availability?date=${date}`)
-      const data = await res.json()
-      setSlots(data.slots ?? null)
-    } catch {
-      setSlots(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [studioId, date])
-
+  // Availability fetch: no setState runs synchronously in the effect body
+  // (initial loading/selection state is already correct); updates happen in
+  // the async continuation. Date changes re-enable loading from the input's
+  // onChange handler instead.
   useEffect(() => {
-    fetchAvailability()
-  }, [fetchAvailability])
+    let alive = true
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/studios/${studioId}/availability?date=${date}`)
+        const data = await res.json()
+        if (alive) setSlots(data.slots ?? null)
+      } catch {
+        if (alive) setSlots(null)
+      } finally {
+        if (alive) setLoading(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [studioId, date, reloadKey])
 
   const startHour = selected ? parseInt(selected.slice(0, 2), 10) : null
   const maxHours = Math.min(
@@ -83,7 +83,7 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
       const data = await res.json()
       if (!res.ok) {
         setError(data.message ?? "Something went wrong.")
-        fetchAvailability()
+        setReloadKey((k) => k + 1) // slot was taken — refresh availability
       } else {
         setBooking(data.booking)
       }
@@ -106,12 +106,12 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
         <p className="mt-3 text-sm text-zinc-400">
           Signed in as <span className="text-zinc-200">{booking.email}</span>
         </p>
-        <a
+        <Link
           href="/bookings"
           className="mt-4 inline-block rounded-lg bg-white px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-zinc-200"
         >
           View my bookings
-        </a>
+        </Link>
       </div>
     )
   }
@@ -124,7 +124,11 @@ export default function BookingForm({ studioId, openHour, closeHour }) {
           type="date"
           value={date}
           min={todayISO()}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => {
+            setDate(e.target.value)
+            setLoading(true) // effect refetches for the new date
+            setSelected(null) // old slots no longer apply
+          }}
           className="h-10 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
         />
       </div>

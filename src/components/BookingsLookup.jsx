@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 
 /**
  * "My bookings" — the list comes from the JWT cookie, never from an email
@@ -14,10 +15,11 @@ export default function BookingsLookup() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const load = useCallback(
-    async (retry = true) => {
-      setLoading(true)
-      setError(null)
+  // No setState runs synchronously here (loading/error already start in the
+  // right state for the mount fetch) — updates happen after the awaits, so
+  // the effect body itself never triggers a cascading render.
+  const fetchBookings = useCallback(
+    async ({ retry = true } = {}) => {
       try {
         let res = await fetch("/api/bookings")
 
@@ -51,12 +53,12 @@ export default function BookingsLookup() {
         setLoading(false)
       }
     },
-    [router]
+    [router],
   )
 
   useEffect(() => {
-    load()
-  }, [load])
+    fetchBookings()
+  }, [fetchBookings])
 
   async function cancel(id) {
     setError(null)
@@ -68,7 +70,7 @@ export default function BookingsLookup() {
         const data = await res.json()
         setError(data.message ?? "Could not cancel.")
       } else {
-        await load(false)
+        await fetchBookings({ retry: false })
       }
     } catch {
       setError("Network error — please try again.")
@@ -90,9 +92,9 @@ export default function BookingsLookup() {
       {bookings !== null && bookings.length === 0 && (
         <p className="py-10 text-center text-zinc-500">
           No bookings yet —{" "}
-          <a href="/studios" className="text-violet-400 hover:text-violet-300">
+          <Link href="/studios" className="text-violet-400 hover:text-violet-300">
             browse studios
-          </a>{" "}
+          </Link>{" "}
           to book your first session.
         </p>
       )}

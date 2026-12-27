@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { authClient } from "@/lib/auth-client"
 
 /**
@@ -35,6 +36,7 @@ export default function SiteHeader() {
     await authClient.signOut().catch(() => {})
     await fetch("/api/token", { method: "DELETE" }).catch(() => {})
     minted.current = false
+    toast.success("Signed out — see you soon!")
     router.push("/")
     router.refresh()
   }
