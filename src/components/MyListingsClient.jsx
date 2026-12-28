@@ -6,6 +6,7 @@ import Link from "next/link"
 import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-client"
 import DeleteStudioModal from "@/components/DeleteStudioModal"
+import StatusBadge from "@/components/StatusBadge"
 
 /**
  * Displays only the authenticated user's own studios (GET /api/studios/mine).
@@ -33,13 +34,16 @@ export default function MyListingsClient() {
         const data = await res.json().catch(() => ({}))
         if (!alive) return
         if (!res.ok) {
-          setError(data?.message || "Could not load your listings.")
+          const message = data?.message || "Could not load your listings."
+          setError(message)
+          toast.error(message)
           setStudios(null)
         } else {
           setError(null)
           setStudios(Array.isArray(data.studios) ? data.studios : [])
         }
       } catch {
+        if (alive) toast.error("Could not load your listings. Check your connection and try again.")
         if (alive) setError("Network error — please try again.")
       } finally {
         if (alive) setLoading(false)
@@ -85,12 +89,12 @@ export default function MyListingsClient() {
 
   if (loading) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div aria-label="Loading your studio listings" aria-busy="true" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {[1, 2, 3].map((n) => (
-          <div
-            key={n}
-            className="h-72 animate-pulse rounded-xl border border-zinc-800 bg-zinc-900/60"
-          />
+          <div key={n} className="animate-pulse overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60">
+            <div className="h-48 bg-zinc-800" />
+            <div className="space-y-3 p-4"><div className="h-5 w-3/4 rounded bg-zinc-800" /><div className="h-4 w-1/2 rounded bg-zinc-800/70" /><div className="mt-5 flex gap-2"><div className="h-9 flex-1 rounded-lg bg-zinc-800" /><div className="h-9 flex-1 rounded-lg bg-zinc-800" /></div></div>
+          </div>
         ))}
       </div>
     )
@@ -99,8 +103,10 @@ export default function MyListingsClient() {
   return (
     <>
       {error && (
-        <div className="mb-6 rounded-xl border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">
-          {error}
+        <div className="mb-6 rounded-2xl border border-rose-900/60 bg-rose-950/20 px-5 py-5" role="alert">
+          <p className="font-medium text-rose-200">Your listings couldn’t be loaded</p>
+          <p className="mt-1 text-sm text-rose-200/70">{error}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-3 rounded-lg border border-rose-800/70 px-3 py-2 text-sm font-medium text-rose-200 hover:bg-rose-950/50">Try again</button>
         </div>
       )}
 
@@ -123,7 +129,7 @@ export default function MyListingsClient() {
       )}
 
       {studios && studios.length > 0 && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {studios.map((studio) => (
             <article
               key={studio.id}
@@ -131,7 +137,7 @@ export default function MyListingsClient() {
             >
               <Link
                 href={`/studios/${studio.id}`}
-                className={`relative flex h-44 items-center justify-center overflow-hidden bg-gradient-to-br ${
+                className={`relative flex h-48 items-center justify-center overflow-hidden bg-gradient-to-br ${
                   studio.gradient || "from-violet-600 via-fuchsia-500 to-pink-500"
                 }`}
               >
@@ -167,6 +173,8 @@ export default function MyListingsClient() {
                 <p className="line-clamp-1 text-sm text-zinc-400">
                   {studio.location}
                 </p>
+
+                <StatusBadge status={studio.status || "Published"} />
 
                 <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-400">
                   {studio.maxCapacity !== undefined && (

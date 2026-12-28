@@ -13,8 +13,8 @@ export default async function MyListingsPage() {
   await requireUser({ next: "/my-listings" })
 
   return (
-    <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 sm:py-11 lg:px-8">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4 sm:mb-9">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-white">
             My listings

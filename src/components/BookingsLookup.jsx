@@ -6,19 +6,9 @@ import Link from "next/link"
 import { toast } from "sonner"
 import { apiFetch } from "@/lib/api-client"
 import CancelBookingModal from "@/components/CancelBookingModal"
+import StatusBadge from "@/components/StatusBadge"
 
 const STATUS_FILTERS = ["All", "Pending", "Confirmed", "Completed", "Cancelled"]
-
-const STATUS_STYLES = {
-  Pending:
-    "border-amber-700/60 bg-amber-950/50 text-amber-300",
-  Confirmed:
-    "border-emerald-700/60 bg-emerald-950/50 text-emerald-300",
-  Completed:
-    "border-sky-700/60 bg-sky-950/50 text-sky-300",
-  Cancelled:
-    "border-zinc-700 bg-zinc-800/70 text-zinc-400",
-}
 
 function normalizeStatus(raw) {
   const value = String(raw || "").trim().toLowerCase()
@@ -64,7 +54,9 @@ export default function BookingsLookup() {
         const data = await res.json().catch(() => ({}))
         if (!alive) return
         if (!res.ok) {
-          setError(data?.message ?? "Could not load bookings.")
+          const message = data?.message ?? "Could not load bookings."
+          setError(message)
+          toast.error(message)
           setBookings(null)
         } else {
           setError(null)
@@ -77,6 +69,7 @@ export default function BookingsLookup() {
           setBookings(list)
         }
       } catch {
+        if (alive) toast.error("Could not load bookings. Check your connection and try again.")
         if (alive) setError("Network error — please try again.")
       } finally {
         if (alive) setLoading(false)
@@ -149,10 +142,12 @@ export default function BookingsLookup() {
 
   return (
     <>
-      {error && (
-        <p className="mb-5 rounded-xl border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">
-          {error}
-        </p>
+      {error && bookings === null && (
+        <div className="rounded-2xl border border-rose-900/60 bg-rose-950/20 px-5 py-6" role="alert">
+          <p className="font-medium text-rose-200">Bookings couldn’t be loaded</p>
+          <p className="mt-1 text-sm text-rose-200/70">{error}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-lg border border-rose-800/70 px-3 py-2 text-sm font-medium text-rose-200 hover:bg-rose-950/50">Try again</button>
+        </div>
       )}
 
       {bookings && bookings.length > 0 && (
@@ -209,7 +204,7 @@ export default function BookingsLookup() {
             Browse studios
           </Link>
         </div>
-      ) : filteredBookings.length === 0 ? (
+      ) : bookings !== null && filteredBookings.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
           <p className="text-sm text-zinc-400">
             No <span className="font-medium text-zinc-200">{statusFilter}</span>{" "}
@@ -227,7 +222,6 @@ export default function BookingsLookup() {
         <div className="flex flex-col gap-4">
           {filteredBookings.map((b) => {
             const status = normalizeStatus(b.status)
-            const badgeClass = STATUS_STYLES[status] || STATUS_STYLES.Pending
             const total =
               typeof b.totalPrice === "number"
                 ? b.totalPrice
@@ -247,11 +241,7 @@ export default function BookingsLookup() {
                     >
                       {b.studioName || b.studioId}
                     </Link>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeClass}`}
-                    >
-                      {status}
-                    </span>
+                    <StatusBadge status={status} />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-300">
