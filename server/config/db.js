@@ -37,7 +37,10 @@ let db = null;
  * network recovers, servers stay public). Plain `mongodb://` URIs use the
  * OS resolver and are skipped.
  */
-const PUBLIC_DNS = ["8.8.8.8", "1.1.1.1", "8.8.4.4", "9.9.9.9"];
+// 1.1.1.1 leads: some networks drop SRV queries to 8.8.8.8, and c-ares
+// aborts a lookup on ECONNREFUSED instead of falling through to the next
+// server — so the first entry decides whether the whole list works.
+const PUBLIC_DNS = ["1.1.1.1", "8.8.8.8", "8.8.4.4", "9.9.9.9"];
 const RETRYABLE = ["ECONNREFUSED", "ETIME", "ETIMEDOUT", "EAI_AGAIN"];
 const SWITCHABLE = ["ECONNREFUSED", "ETIME", "ETIMEDOUT"];
 
@@ -46,20 +49,22 @@ async function ensureSrvResolvable(uri) {
   const host = uri.match(/^\+?mongodb(?:\+srv)?:\/\/(?:[^@/]*@)?([^/?]+)/)?.[1];
   if (!host) return;
   const srvHost = `_mongodb._tcp.${host}`;
-  let switched = false;
+  let switches = 0;
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       await resolveSrv(srvHost);
-      if (attempt > 1) {
+      if (switches > 0) {
         console.warn("Local DNS resolver unreachable — using public resolvers.");
       }
       return;
     } catch (err) {
       if (!err || !RETRYABLE.includes(err.code)) return; // real config error
-      if (!switched && SWITCHABLE.includes(err.code)) {
-        setServers(PUBLIC_DNS);
-        switched = true;
+      if (SWITCHABLE.includes(err.code)) {
+        // Rotate the list per retry so one blocked resolver (e.g. a network
+        // dropping 8.8.8.8 SRV queries) cannot poison every attempt.
+        const shift = switches++ % PUBLIC_DNS.length;
+        setServers([...PUBLIC_DNS.slice(shift), ...PUBLIC_DNS.slice(0, shift)]);
       }
       if (attempt < 3) {
         await new Promise((r) => setTimeout(r, 400 * attempt));
