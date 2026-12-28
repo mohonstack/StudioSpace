@@ -39,6 +39,7 @@ export default function BookingsLookup() {
   const [statusFilter, setStatusFilter] = useState("All")
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
+  const [downloadingId, setDownloadingId] = useState(null)
 
   useEffect(() => {
     let alive = true
@@ -124,6 +125,38 @@ export default function BookingsLookup() {
       toast.error("Network error — please try again.")
     } finally {
       setCancelling(false)
+    }
+  }
+
+  async function downloadReceipt(booking) {
+    setDownloadingId(booking._id)
+    try {
+      const response = await apiFetch(`/api/bookings/${encodeURIComponent(booking._id)}/invoice`)
+      if (response.status === 401) {
+        toast.error("Session expired. Please sign in again.")
+        router.replace("/login?next=/my-bookings")
+        return
+      }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        toast.error(data?.message || "Could not download the receipt.")
+        return
+      }
+
+      const file = await response.blob()
+      const url = URL.createObjectURL(file)
+      const anchor = document.createElement("a")
+      anchor.href = url
+      anchor.download = `studiospace-receipt-${String(booking._id).slice(-12)}.pdf`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success("Receipt downloaded.")
+    } catch {
+      toast.error("Network error — please try downloading the receipt again.")
+    } finally {
+      setDownloadingId(null)
     }
   }
 
@@ -304,6 +337,17 @@ export default function BookingsLookup() {
                       className="rounded-lg border border-red-900/70 bg-red-950/30 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-950/60"
                     >
                       Cancel booking
+                    </button>
+                  )}
+
+                  {status === "Confirmed" && (
+                    <button
+                      type="button"
+                      onClick={() => downloadReceipt(b)}
+                      disabled={downloadingId === b._id}
+                      className="rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/20 disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {downloadingId === b._id ? "Preparing PDF…" : "Download receipt"}
                     </button>
                   )}
                 </div>

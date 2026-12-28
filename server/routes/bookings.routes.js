@@ -4,6 +4,7 @@ import {
   createBooking,
   listBookings,
   getBooking,
+  downloadBookingInvoice,
   cancelBooking,
 } from "../controllers/bookings.controller.js";
 
@@ -13,6 +14,7 @@ const router = Router();
 // controllers comes from `req.user` (MongoDB), never from the body.
 router.post("/", requireAuth, createBooking);
 router.get("/", requireAuth, listBookings);
+router.get("/:id/invoice", requireAuth, downloadBookingInvoice);
 router.get("/:id", requireAuth, getBooking);
 router.patch("/:id/cancel", requireAuth, cancelBooking);
 

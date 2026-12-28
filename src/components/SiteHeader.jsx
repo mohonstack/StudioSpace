@@ -83,6 +83,12 @@ export default function SiteHeader() {
               >
                 My bookings
               </Link>
+              <Link
+                href="/wishlist"
+                className="hidden rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white lg:inline-block"
+              >
+                Wishlist
+              </Link>
 
               <div className="relative ml-1">
                 <button
@@ -134,6 +140,13 @@ export default function SiteHeader() {
                       className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
                     >
                       My bookings
+                    </Link>
+                    <Link
+                      href="/wishlist"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
+                    >
+                      Saved studios
                     </Link>
                     <button
                       type="button"

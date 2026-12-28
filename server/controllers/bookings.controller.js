@@ -13,6 +13,7 @@ import { ObjectId } from "mongodb";
 import { ApiError } from "../middleware/error.js";
 import { collections } from "../config/db.js";
 import { parsePagination, DATE_RE, TIME_RE } from "../middleware/validate.js";
+import { createBookingInvoicePdf } from "../utils/booking-invoice-pdf.js";
 
 const ACTIVE_STATUSES = ["Pending", "pending", "Confirmed", "confirmed"];
 const PENDING_STATUSES = ["Pending", "pending"];
@@ -273,6 +274,35 @@ export async function getBooking(req, res) {
     throw new ApiError(403, "You are not authorized to view this booking.");
   }
   res.json({ success: true, booking: serializeBooking(booking) });
+}
+
+/** GET /api/bookings/:id/invoice — owner-only PDF receipt for confirmed bookings. */
+export async function downloadBookingInvoice(req, res) {
+  const { bookings, studios } = collections();
+  const booking = await bookings.findOne({ _id: parseId(req.params.id) });
+  if (!booking) throw new ApiError(404, "Booking not found.");
+  if (!isBookingOwner(booking, req.user)) {
+    throw new ApiError(403, "You are not authorized to download this receipt.");
+  }
+  if (normalizeStatus(booking.status) !== "Confirmed") {
+    throw new ApiError(409, "A receipt is available after this booking is confirmed.");
+  }
+
+  const studio = await studios.findOne({ id: booking.studioId });
+  const pdf = createBookingInvoicePdf({
+    booking,
+    studio,
+    hostName: studio?.hostName,
+    hostEmail: studio?.hostEmail,
+  });
+  const filename = `studiospace-receipt-${String(booking._id).slice(-12)}.pdf`;
+  res.set({
+    "Content-Type": "application/pdf",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Content-Length": String(pdf.length),
+    "Cache-Control": "private, no-store",
+  });
+  res.status(200).send(pdf);
 }
 
 /**
