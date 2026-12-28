@@ -158,6 +158,12 @@ const port = process.env.PORT || 5000;
 
 async function boot() {
   assertEnv("MONGODB_URI", "JWT_SECRET");
+  if (
+    process.env.NODE_ENV === "production" &&
+    !(process.env.CLIENT_URL || "").split(",").some((origin) => origin.trim())
+  ) {
+    throw new Error("CLIENT_URL must contain at least one allowed production origin.");
+  }
   await connectDB();
   const server = app.listen(port, () => {
     console.log(

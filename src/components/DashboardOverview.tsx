@@ -56,6 +56,29 @@ function DashboardSkeleton() {
   );
 }
 
+async function fetchDashboardData(onUnauthorized: () => void): Promise<DashboardData | null> {
+  const [bookingResponse, listingResponse] = await Promise.all([
+    apiFetch("/api/bookings"),
+    apiFetch("/api/studios/mine"),
+  ]);
+  if (bookingResponse.status === 401 || listingResponse.status === 401) {
+    onUnauthorized();
+    return null;
+  }
+
+  const [bookingData, listingData] = await Promise.all([
+    bookingResponse.json().catch(() => ({})),
+    listingResponse.json().catch(() => ({})),
+  ]);
+  if (!bookingResponse.ok || !listingResponse.ok) {
+    throw new Error(bookingData?.message || listingData?.message || "We couldn’t load your dashboard.");
+  }
+  return {
+    bookings: Array.isArray(bookingData.bookings) ? bookingData.bookings : [],
+    listings: Array.isArray(listingData.studios) ? listingData.studios : [],
+  };
+}
+
 export default function DashboardOverview() {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
@@ -66,28 +89,8 @@ export default function DashboardOverview() {
     setLoading(true);
     setError(null);
     try {
-      const [bookingResponse, listingResponse] = await Promise.all([
-        apiFetch("/api/bookings"),
-        apiFetch("/api/studios/mine"),
-      ]);
-
-      if (bookingResponse.status === 401 || listingResponse.status === 401) {
-        router.replace("/login?next=/dashboard");
-        return;
-      }
-
-      const [bookingData, listingData] = await Promise.all([
-        bookingResponse.json().catch(() => ({})),
-        listingResponse.json().catch(() => ({})),
-      ]);
-      if (!bookingResponse.ok || !listingResponse.ok) {
-        throw new Error(bookingData?.message || listingData?.message || "We couldn’t load your dashboard.");
-      }
-
-      setData({
-        bookings: Array.isArray(bookingData.bookings) ? bookingData.bookings : [],
-        listings: Array.isArray(listingData.studios) ? listingData.studios : [],
-      });
+      const result = await fetchDashboardData(() => router.replace("/login?next=/dashboard"));
+      if (result) setData(result);
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : "We couldn’t load your dashboard.";
       setError(message);
@@ -97,7 +100,19 @@ export default function DashboardOverview() {
     }
   }, [router]);
 
-  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
+  useEffect(() => {
+    let active = true;
+    void fetchDashboardData(() => router.replace("/login?next=/dashboard"))
+      .then((result) => { if (active && result) setData(result); })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        const message = loadError instanceof Error ? loadError.message : "We couldn’t load your dashboard.";
+        setError(message);
+        toast.error(message);
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [router]);
 
   const stats = useMemo(() => {
     if (!data) return [];

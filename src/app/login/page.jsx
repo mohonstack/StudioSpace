@@ -24,5 +24,8 @@ export default async function LoginPage({ searchParams }) {
     const { next } = await searchParams
     redirect(safeNext(next))
   }
-  return <SignInForm />
+  const googleEnabled = Boolean(
+    process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim(),
+  )
+  return <SignInForm googleEnabled={googleEnabled} />
 }

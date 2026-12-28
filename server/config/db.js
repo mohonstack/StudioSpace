@@ -139,6 +139,16 @@ async function connectDB() {
   await db.collection("bookings").createIndex({ email: 1, date: -1 });
   await db.collection("bookings").createIndex({ userId: 1, createdAt: -1 });
   await db.collection("bookings").createIndex({ studioId: 1, date: 1 });
+  // One booking document indexes every reserved hour. The partial unique
+  // multikey index is the cross-instance guard against concurrent overlaps.
+  await db.collection("bookings").createIndex(
+    { studioId: 1, date: 1, reservedHours: 1 },
+    {
+      unique: true,
+      name: "unique_booking_hour_slots",
+      partialFilterExpression: { reservedHours: { $exists: true } },
+    },
+  );
 
   console.log("MongoDB connected:", db.databaseName);
   return db;

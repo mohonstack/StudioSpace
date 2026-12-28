@@ -22,5 +22,8 @@ export default async function RegisterPage({ searchParams }) {
     const { next } = await searchParams
     redirect(safeNext(next))
   }
-  return <SignUpForm />
+  const googleEnabled = Boolean(
+    process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim(),
+  )
+  return <SignUpForm googleEnabled={googleEnabled} />
 }

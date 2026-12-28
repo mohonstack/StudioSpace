@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { authClient } from "@/lib/auth-client"
+import ThemeToggle from "@/components/ThemeToggle"
 
 /**
  * Site header with live session state.
@@ -21,6 +22,7 @@ export default function SiteHeader() {
   const router = useRouter()
   const { data: session, isPending } = authClient.useSession()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const minted = useRef(false)
 
   // Keep the JWT fresh whenever a session exists (covers the Google
@@ -53,7 +55,8 @@ export default function SiteHeader() {
           StudioSpace
         </Link>
 
-        <nav className="flex items-center gap-1 text-sm">
+        <nav className="hidden items-center gap-1 text-sm sm:flex">
+          <ThemeToggle />
           <Link
             href="/studios"
             className="rounded-md px-3 py-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
@@ -176,7 +179,38 @@ export default function SiteHeader() {
             </>
           )}
         </nav>
+        <div className="flex items-center gap-1 sm:hidden">
+          <ThemeToggle />
+          <button
+            type="button"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 text-lg text-zinc-200"
+          >
+            <span aria-hidden="true">{mobileMenuOpen ? "×" : "☰"}</span>
+          </button>
+        </div>
       </div>
+      {mobileMenuOpen && (
+        <nav aria-label="Mobile navigation" className="absolute inset-x-0 top-full border-b border-zinc-800 bg-zinc-950 p-3 shadow-xl sm:hidden">
+          <div className="mx-auto grid max-w-6xl gap-1 text-sm">
+            <Link href="/" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">Home</Link>
+            <Link href="/studios" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">Explore studios</Link>
+            {isPending ? <span className="px-3 py-2.5 text-zinc-500">Checking your session…</span> : user ? <>
+              <Link href="/dashboard" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">Dashboard</Link>
+              <Link href="/add-studio" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">Add new studio</Link>
+              <Link href="/my-listings" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">My listings</Link>
+              <Link href="/my-bookings" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">My bookings</Link>
+              <Link href="/wishlist" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-2.5 text-zinc-200 hover:bg-zinc-800">Saved studios</Link>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); void signOut() }} className="rounded-lg px-3 py-2.5 text-left text-red-400 hover:bg-zinc-800">Sign out</button>
+            </> : <div className="grid grid-cols-2 gap-2 p-1">
+              <Link href="/login" onClick={() => setMobileMenuOpen(false)} className="rounded-lg border border-zinc-700 px-3 py-2.5 text-center text-zinc-200">Log in</Link>
+              <Link href="/register" onClick={() => setMobileMenuOpen(false)} className="rounded-lg bg-white px-3 py-2.5 text-center font-medium text-zinc-950">Register</Link>
+            </div>}
+          </div>
+        </nav>
+      )}
     </header>
   )
 }

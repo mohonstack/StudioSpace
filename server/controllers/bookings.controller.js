@@ -52,8 +52,10 @@ function formatHour(hour) {
 }
 
 function serializeBooking(doc) {
+  const publicBooking = { ...doc };
+  delete publicBooking.reservedHours;
   return {
-    ...doc,
+    ...publicBooking,
     status: normalizeStatus(doc.status),
   };
 }
@@ -199,6 +201,12 @@ export async function createBooking(req, res) {
     }
   }
 
+  // The unique multikey index on (studioId, date, reservedHours) is the
+  // concurrency guard across workers. The query above supplies a clear error;
+  // this atomic insert closes the race between checking and writing.
+  const bookingId = new ObjectId();
+  const requestedHours = Array.from({ length: hours }, (_, index) => startHour + index);
+
   // ---- persist: identity, pricing, and Pending status from server ------
   const now = new Date();
   const securityDeposit =
@@ -222,16 +230,25 @@ export async function createBooking(req, res) {
     pricePerHour: studio.pricePerHour,
     securityDeposit,
     totalPrice: studio.pricePerHour * hours,
+    reservedHours: requestedHours,
     status: "Pending",
     createdAt: now,
     updatedAt: now,
   };
 
-  const result = await bookings.insertOne(booking);
+  let result;
+  try {
+    result = await bookings.insertOne({ _id: bookingId, ...booking });
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new ApiError(409, "That time was just booked. Please choose another slot.");
+    }
+    throw error;
+  }
   res.status(201).json({
     success: true,
     message: "Booking request submitted with status: Pending.",
-    booking: { ...booking, _id: result.insertedId },
+    booking: serializeBooking({ ...booking, _id: result.insertedId }),
   });
 }
 
@@ -340,6 +357,7 @@ export async function cancelBooking(req, res) {
         cancelledAt: now,
         updatedAt: now,
       },
+      $unset: { reservedHours: "" },
     },
     { returnDocument: "after" },
   );

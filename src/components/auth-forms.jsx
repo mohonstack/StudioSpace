@@ -262,7 +262,7 @@ function AuthSkeleton() {
 /* Forms                                                                */
 /* ------------------------------------------------------------------ */
 
-function SignInFormInner() {
+function SignInFormInner({ googleEnabled }) {
   const router = useRouter()
   const params = useSearchParams()
   const next = safeNext(params.get("next"))
@@ -341,8 +341,10 @@ function SignInFormInner() {
         </button>
       </form>
 
-      <Divider />
-      <GoogleButton next={next} label="Continue with Google" />
+      {googleEnabled && <>
+        <Divider />
+        <GoogleButton next={next} label="Continue with Google" />
+      </>}
 
       <p className="text-center text-sm text-zinc-400">
         No account yet?{" "}
@@ -357,7 +359,7 @@ function SignInFormInner() {
   )
 }
 
-function SignUpFormInner() {
+function SignUpFormInner({ googleEnabled }) {
   const router = useRouter()
   const params = useSearchParams()
   const next = safeNext(params.get("next"))
@@ -475,8 +477,10 @@ function SignUpFormInner() {
         </button>
       </form>
 
-      <Divider />
-      <GoogleButton next={next} label="Continue with Google" />
+      {googleEnabled && <>
+        <Divider />
+        <GoogleButton next={next} label="Continue with Google" />
+      </>}
 
       <p className="text-center text-sm text-zinc-400">
         Already registered?{" "}
@@ -492,18 +496,18 @@ function SignUpFormInner() {
 }
 
 /** Suspense is required: the forms read ?next= via useSearchParams. */
-export function SignInForm() {
+export function SignInForm({ googleEnabled = false }) {
   return (
     <Suspense fallback={<AuthSkeleton />}>
-      <SignInFormInner />
+      <SignInFormInner googleEnabled={googleEnabled} />
     </Suspense>
   )
 }
 
-export function SignUpForm() {
+export function SignUpForm({ googleEnabled = false }) {
   return (
     <Suspense fallback={<AuthSkeleton />}>
-      <SignUpFormInner />
+      <SignUpFormInner googleEnabled={googleEnabled} />
     </Suspense>
   )
 }

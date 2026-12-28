@@ -25,6 +25,8 @@ const SESSION_COOKIES = [
 /** Routes that require a signed-in user. */
 const PRIVATE_PATHS = [
   "/bookings",
+  "/dashboard",
+  "/wishlist",
   "/my-bookings",
   "/add-studio",
   "/my-listings",
@@ -45,7 +47,11 @@ function getCookie(request, name) {
     const eq = part.indexOf("=")
     if (eq === -1) continue
     if (part.slice(0, eq).trim() === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim())
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim())
+      } catch {
+        return part.slice(eq + 1).trim()
+      }
     }
   }
   return null
@@ -90,7 +96,7 @@ async function verifyJwt(token) {
     if (!valid) return null
 
     const payload = JSON.parse(decodeBase64Url(parts[1]))
-    if (typeof payload.exp === "number" && payload.exp < Date.now() / 1000) {
+    if (typeof payload.exp === "number" && payload.exp <= Date.now() / 1000) {
       return null
     }
     if (typeof payload.email !== "string" || !payload.email.trim()) {
@@ -125,6 +131,8 @@ export default async function proxy(request) {
 export const config = {
   matcher: [
     "/bookings/:path*",
+    "/dashboard/:path*",
+    "/wishlist/:path*",
     "/my-bookings/:path*",
     "/add-studio/:path*",
     "/my-listings/:path*",

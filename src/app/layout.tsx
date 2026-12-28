@@ -1,18 +1,7 @@
 import type { Metadata } from "next";
 import SiteHeader from "@/components/SiteHeader";
-import { Geist, Geist_Mono } from "next/font/google";
-import { Toaster } from "sonner";
+import ThemeToaster from "@/components/ThemeToaster";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: "StudioSpace — Book creative studios",
@@ -24,8 +13,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
+      data-theme="dark"
+      suppressHydrationWarning
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'try { var savedTheme = localStorage.getItem("studiospace-theme"); if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme; } catch (_) {}',
+          }}
+        />
+      </head>
       <body className="min-h-full flex flex-col bg-zinc-950 text-zinc-100 font-sans">
         <SiteHeader />
         <main className="flex flex-1 flex-col">{children}</main>
@@ -33,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           © StudioSpace — book the space, make the work.
         </footer>
         {/* Sonner toasts: auth errors/successes, sign-out, etc. */}
-        <Toaster theme="dark" position="top-center" richColors closeButton />
+        <ThemeToaster />
       </body>
     </html>
   );
